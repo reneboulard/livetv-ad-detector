@@ -291,6 +291,38 @@ anything: `sudo sh /opt/detecteur/installation/ubuntu.sh --verifier`.
 replaced; `config.json`, the data, the password and the Python environment are
 kept.
 
+Or, simpler, update from GitHub with the `--update` (or `--mettre-a-jour`)
+option of the installed script (versions that have this script):
+
+```sh
+sudo sh /opt/detecteur/installation/ubuntu.sh --update --check   # is there a new version?
+sudo sh /opt/detecteur/installation/ubuntu.sh --update           # install it
+```
+
+The option hands the work to `installation/mettre-a-jour.sh`, which can also
+be run directly (same options).
+
+The script asks GitHub for the latest version and compares it with the
+installed one (file `VERSION`). If there is a new one:
+- it downloads the archive and checks that it really comes from the author:
+  key fingerprint (written in the installed script, never taken from the
+  download), signature, checksum. At the slightest difference, nothing is
+  installed;
+- it stops without changing anything if a task is running (analysis, cut,
+  recalculation, export in the tool) or if Emby is recording (exit code 3:
+  run it again later);
+- it backs up the current code (`/var/backups/detecteur`, the last 5), runs
+  the new version's `ubuntu.sh` with the same options as the installation
+  (port, network, ffmpeg, assistant, read from `config.json`), and removes the
+  files that no longer exist in the new version;
+- if the installation or its check fails, it puts the old version back.
+
+Exit codes: 0 up to date or updated, 1 error, 2 new version (`--check`),
+3 task running. `--version <tag>` installs a given version (to go back to an
+earlier one). Log: `journalctl -t detecteur-maj`. An installation made before
+this script does not know its version: the first time, it reinstalls the
+latest version, even if it is already the one installed.
+
 **A detector already in place**: before installing, the script looks for
 another detector on the machine (a detector process outside the installation
 folder, a `detecteur` container, the tool's port already in use) and stops,
@@ -440,6 +472,29 @@ changing anything:
 **Update**: extract the new version and run the same script again. The code is
 replaced; `config.json`, the data, the password and the Python environment are
 kept.
+
+Or, simpler, update from GitHub with the `-Update` (or `-MettreAJour`) option
+of the installed script (versions that have this script), in PowerShell
+**as administrator**, with the account that made the installation:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File "C:\Program Files\Detecteur\installation\windows.ps1" -Update -Check
+powershell -ExecutionPolicy Bypass -File "C:\Program Files\Detecteur\installation\windows.ps1" -Update
+```
+
+The option hands the work to `installation\mettre-a-jour.ps1`, which can also
+be run directly (same options).
+
+It works like the Ubuntu script (see [Ubuntu, without Docker](#ubuntu-without-docker)):
+check of the key, the signature (`ssh-keygen`, the Windows OpenSSH client) and
+the checksum; stop without changing anything if a task is running or if Emby is
+recording (code 3); backup of the code in
+`C:\ProgramData\Detecteur\sauvegardes-code` (the last 5); the new version's
+`windows.ps1` run again with the same options (port, network, assistant, Emby,
+task at startup, read from `config.json` and the scheduled task); old version
+put back if the installation or its check fails. `-Check`, `-Force`,
+`-Version <tag>`, same exit codes. Log:
+`C:\ProgramData\Detecteur\journaux\mise-a-jour.log`.
 
 **A detector already in place**: before installing, the script looks for
 another detector on the machine (a detector tool or process started from
@@ -689,6 +744,26 @@ or 1. To check again later: `sh detecteur/installation/docker.sh --verifier`.
 **Update**: extract the new version, copy the old `docker/.env` into it (and
 `docker/docker-compose.override.yml` if it exists), run the script again: the
 image is rebuilt and the container restarted; the data does not move.
+
+Or, simpler, update from GitHub (versions that have this script), from
+the code folder, with the account that made the installation (without `sudo`);
+under Windows, in the WSL window:
+
+```sh
+sh installation/docker.sh --update --check   # is there a new version?
+sh installation/docker.sh --update           # install it
+```
+
+The option (or `--mettre-a-jour`) hands the work to
+`installation/mettre-a-jour.sh`, the same script as for
+[Ubuntu, without Docker](#ubuntu-without-docker): it recognizes a Docker installation by its `docker/.env`. It checks the
+downloaded version (key, signature, checksum), waits until no task is running,
+backs up the code (folder `detecteur-sauvegardes` next to the code folder, the
+last 5), puts the new code in the folder (`docker/.env`,
+`docker-compose.override.yml` and the mounted libraries are kept), then runs
+`installation/docker.sh` again: image rebuilt, container restarted, check. If
+the build or the check fails, the old code is put back and its image rebuilt.
+It needs `curl` (`sudo apt install curl` if it is missing).
 
 **Uninstalling** (from the code folder, `detecteur/docker`):
 
@@ -1243,8 +1318,9 @@ see those pages. What follows applies to Docker.
 - **Backup**: the `DONNEES` folder contains everything that was learned
   (validations, profiles, markers, password). Copy it with the container
   stopped (`docker compose stop`).
-- **Update**: replace the code with the new archive (keep `.env` and
-  `DONNEES`), then `docker compose up -d --build`. The build refuses an FFmpeg
+- **Update**: `sh installation/docker.sh --update` (see
+  [Docker: with the script](#docker-with-the-script)), or replace the code with the
+  new archive (keep `.env` and `DONNEES`), then `docker compose up -d --build`. The build refuses an FFmpeg
   version from a series other than the one that was checked; see
   `outils/comparer_mesures.py` to compare measurements before forcing it.
 - **Uninstalling**: `docker compose down`, then delete the image

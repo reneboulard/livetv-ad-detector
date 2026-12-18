@@ -22,8 +22,12 @@
 #   --desinstaller     retire le service et le code ; les données seulement après
 #                      confirmation (Emby n'est jamais modifié)
 #   --forcer           installe même si un autre détecteur semble déjà en place
+#   --mettre-a-jour, --update  met à jour depuis GitHub (installation/mettre-a-jour.sh) :
+#                      sudo sh /opt/detecteur/installation/ubuntu.sh --mettre-a-jour
+#                      avec --check (vérifier seulement), --force, --version <étiquette>
 #
-# Code de sortie : 0 si le bilan final est bon, 1 sinon.
+# Code de sortie : 0 si le bilan final est bon, 1 sinon (mise à jour : voir
+# mettre-a-jour.sh --help).
 set -eu
 
 DOSSIER=/opt/detecteur
@@ -39,10 +43,16 @@ ESSAI=0
 VERIFIER=0
 DESINSTALLER=0
 FORCER=0
+MAJ=0
+MAJ_ARGS=
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --dossier) DOSSIER=$2; shift ;;
+    --dossier) DOSSIER=$2; MAJ_ARGS="$MAJ_ARGS --dossier $2"; shift ;;
+    --mettre-a-jour|--update) MAJ=1 ;;
+    -c|--check) MAJ_ARGS="$MAJ_ARGS --check" ;;
+    -f|--force) MAJ_ARGS="$MAJ_ARGS --force" ;;
+    --version) MAJ_ARGS="$MAJ_ARGS --version $2"; shift ;;
     --donnees) DONNEES=$2; shift ;;
     --utilisateur) UTIL=$2; shift ;;
     --enregistrements) ENREG=$2; shift ;;
@@ -55,11 +65,19 @@ while [ $# -gt 0 ]; do
     --verifier) VERIFIER=1 ;;
     --desinstaller) DESINSTALLER=1 ;;
     --forcer) FORCER=1 ;;
-    -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,/^set /p' "$0" | sed '$d'; exit 0 ;;
     *) printf '%s\n' "Option inconnue : $1 (--help)"; exit 2 ;;
   esac
   shift
 done
+# Mise à jour : confiée à mettre-a-jour.sh (il installe ensuite la nouvelle
+# version en relançant le ubuntu.sh de celle-ci).
+if [ "$MAJ" = 1 ]; then
+  # shellcheck disable=SC2086 # options simples, sans espaces (dossier compris)
+  exec sh "$(dirname "$0")/mettre-a-jour.sh" $MAJ_ARGS
+fi
+[ -z "$MAJ_ARGS" ] || [ "$MAJ_ARGS" = " --dossier $DOSSIER" ] \
+  || { printf '%s\n' "--check, --force et --version vont avec --mettre-a-jour (--help)"; exit 2; }
 
 etape() { echo; printf '%s\n' "== $*"; }
 ok() { printf '%s\n' "   ok : $*"; }
@@ -396,6 +414,7 @@ printf '%s\n' "     Application : $DOSSIER/.venv/bin/python"
 printf '%s\n' "     Arguments   : $DOSSIER/postprocess.py \"{path}\" \"{channelname}\" \"{channelnumber}\""
 printf '%s\n' "   (ou : ⚙ Gestion > Configuration avec Emby, dans l'outil)"
 printf '%s\n' "   Revérifier plus tard : sudo sh $DOSSIER/installation/ubuntu.sh --verifier"
+printf '%s\n' "   Mise à jour depuis GitHub : sudo sh $DOSSIER/installation/ubuntu.sh --mettre-a-jour (--check pour seulement vérifier)"
 
 if [ "$ESSAI" = 0 ]; then
   B=0; bilan || B=$?

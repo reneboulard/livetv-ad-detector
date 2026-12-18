@@ -43,16 +43,17 @@ def sensibles():
 
 def sans_mentions_publiques(contenu):
     """Contenu sans les mentions publiques voulues, avant la recherche de sensibles() :
-    l'adresse du dépôt GitHub des versions (réglage « github » de la clé
-    « publication » de config.json), dont le compte peut commencer comme le nom
-    d'utilisateur de cette machine."""
+    le dépôt GitHub des versions (réglage « github » de la clé « publication » de
+    config.json), dans son adresse ou seul (« compte/dépôt », que les scripts de
+    mise à jour donnent à l'API de GitHub), dont le compte peut commencer comme le
+    nom d'utilisateur de cette machine."""
     import json
     try:
         with open(os.path.join(RACINE, "config.json"), encoding="utf-8-sig") as f:
             depot = (json.load(f).get("publication") or {}).get("github")
     except (OSError, ValueError):
         depot = None
-    return contenu.replace(f"github.com/{depot}".encode(), b"") if depot else contenu
+    return contenu.replace(depot.encode(), b"") if depot else contenu
 
 
 def fichiers():

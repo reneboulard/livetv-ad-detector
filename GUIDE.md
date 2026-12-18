@@ -286,6 +286,37 @@ jour d'Emby, un redémarrage…), sans rien changer :
 Le code est remplacé ; `config.json`, les données, le mot de passe et
 l'environnement Python sont gardés.
 
+Ou, plus simple, la mise à jour depuis GitHub par l'option `--mettre-a-jour`
+(ou `--update`) du script installé (versions qui ont ce script) :
+
+```sh
+sudo sh /opt/detecteur/installation/ubuntu.sh --mettre-a-jour --check   # y a-t-il une nouvelle version ?
+sudo sh /opt/detecteur/installation/ubuntu.sh --mettre-a-jour           # l'installer
+```
+
+L'option confie le travail à `installation/mettre-a-jour.sh`, qu'on peut aussi
+lancer directement (mêmes options).
+
+Le script demande à GitHub la dernière version et la compare à celle installée
+(fichier `VERSION`). S'il y en a une nouvelle :
+- il télécharge l'archive et vérifie qu'elle vient bien de l'auteur : empreinte
+  de la clé (inscrite dans le script installé, jamais tirée du téléchargement),
+  signature, somme de contrôle. Au moindre écart, rien n'est installé ;
+- il s'arrête sans rien changer si un traitement tourne (analyse, coupure,
+  recalcul, export dans l'outil) ou si Emby enregistre (code de sortie 3 :
+  relancer plus tard) ;
+- il sauvegarde le code en place (`/var/backups/detecteur`, les 5 dernières),
+  relance `ubuntu.sh` de la nouvelle version avec les mêmes options que
+  l'installation (port, réseau, ffmpeg, assistant, relus dans `config.json`),
+  et retire les fichiers qui n'existent plus dans la nouvelle version ;
+- si l'installation ou son bilan échoue, il remet l'ancienne version.
+
+Codes de sortie : 0 à jour ou mis à jour, 1 erreur, 2 nouvelle version
+(`--check`), 3 traitement en cours. `--version <étiquette>` installe une version
+précise (retour à une version précédente). Journal : `journalctl -t detecteur-maj`.
+Une installation d'avant ce script ne connaît pas sa version : la première fois,
+il réinstalle la dernière version, même si c'est déjà elle.
+
 **Un détecteur déjà en place** : avant d'installer, le script cherche un autre
 détecteur sur la machine (processus du détecteur ailleurs que dans le dossier
 d'installation, conteneur `detecteur`, port de l'outil déjà pris) et s'arrête
@@ -433,6 +464,29 @@ sortie 0 ou 1. Pour revérifier plus tard, sans rien changer :
 **Mise à jour** : décompresser la nouvelle version et relancer le même script.
 Le code est remplacé ; `config.json`, les données, le mot de passe et
 l'environnement Python sont gardés.
+
+Ou, plus simple, la mise à jour depuis GitHub par l'option `-MettreAJour` (ou
+`-Update`) du script installé (versions qui ont ce script), dans
+PowerShell **en administrateur**, avec le compte qui a fait l'installation :
+
+```powershell
+powershell -ExecutionPolicy Bypass -File "C:\Program Files\Detecteur\installation\windows.ps1" -MettreAJour -Check
+powershell -ExecutionPolicy Bypass -File "C:\Program Files\Detecteur\installation\windows.ps1" -MettreAJour
+```
+
+L'option confie le travail à `installation\mettre-a-jour.ps1`, qu'on peut aussi
+lancer directement (mêmes options).
+
+Il fait comme le script d'Ubuntu (voir [Ubuntu, sans Docker](#ubuntu-sans-docker)) :
+vérification de la clé, de la signature (`ssh-keygen`, client OpenSSH de
+Windows) et de la somme ; arrêt sans rien changer si un traitement tourne ou si
+Emby enregistre (code 3) ; sauvegarde du code dans
+`C:\ProgramData\Detecteur\sauvegardes-code` (les 5 dernières) ; `windows.ps1`
+de la nouvelle version relancé avec les mêmes options (port, réseau, assistant,
+Emby, tâche au démarrage, relus dans `config.json` et la tâche planifiée) ;
+ancienne version remise si l'installation ou son bilan échoue. `-Check`,
+`-Force`, `-Version <étiquette>`, mêmes codes de sortie. Journal :
+`C:\ProgramData\Detecteur\journaux\mise-a-jour.log`.
 
 **Un détecteur déjà en place** : avant d'installer, le script cherche un autre
 détecteur sur la machine (outil ou traitement du détecteur lancé d'ailleurs,
@@ -688,6 +742,26 @@ Pour revérifier plus tard : `sh detecteur/installation/docker.sh --verifier`.
 `docker/.env` (et `docker/docker-compose.override.yml` s'il existe), relancer le
 script : l'image est reconstruite et le conteneur redémarré ; les données ne
 bougent pas.
+
+Ou, plus simple, la mise à jour depuis GitHub (versions qui ont ce script),
+depuis le dossier du code, avec le compte qui a installé (sans
+`sudo`) ; sous Windows, dans la fenêtre WSL :
+
+```sh
+sh installation/docker.sh --mettre-a-jour --check   # y a-t-il une nouvelle version ?
+sh installation/docker.sh --mettre-a-jour           # l'installer
+```
+
+L'option (ou `--update`) confie le travail à `installation/mettre-a-jour.sh`,
+le même script que pour [Ubuntu, sans Docker](#ubuntu-sans-docker) : il
+reconnaît une installation Docker à son `docker/.env`. Il vérifie la version
+téléchargée (clé, signature, somme), attend qu'aucun traitement ne tourne,
+sauvegarde le code (dossier `detecteur-sauvegardes` à côté de celui du code, les
+5 dernières), met le nouveau code dans le dossier (`docker/.env`,
+`docker-compose.override.yml` et les bibliothèques montées sont gardés), puis
+relance `installation/docker.sh` : image reconstruite, conteneur redémarré,
+bilan. Si la construction ou le bilan échoue, l'ancien code est remis et son
+image refaite. Il lui faut `curl` (`sudo apt install curl` s'il manque).
 
 **Désinstallation** (depuis le dossier du code, `detecteur/docker`) :
 
@@ -1248,8 +1322,9 @@ script, voir ces pages. Ce qui suit vaut pour Docker.
 - **Sauvegarde** : le dossier `DONNEES` contient tout ce qui a été appris
   (validations, profils, repères, mot de passe). Le copier conteneur arrêté
   (`docker compose stop`).
-- **Mise à jour** : remplacer le code par la nouvelle archive (garder `.env` et
-  `DONNEES`), puis `docker compose up -d --build`. La construction refuse une
+- **Mise à jour** : `sh installation/docker.sh --mettre-a-jour` (voir
+  [Docker : avec le script](#docker-avec-le-script)), ou remplacer le code par la
+  nouvelle archive (garder `.env` et `DONNEES`), puis `docker compose up -d --build`. La construction refuse une
   version de FFmpeg d'une autre série que celle qui a été vérifiée ; voir
   `outils/comparer_mesures.py` pour comparer les mesures avant de forcer.
 - **Désinstallation** : `docker compose down`, puis supprimer l'image

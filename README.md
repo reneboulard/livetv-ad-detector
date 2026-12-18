@@ -10,7 +10,8 @@ the habits of the channel. The same page can export an ad-free copy.
 Tested with North American over-the-air recordings (ATSC). It should work with
 other Emby recordings (DVB, IPTV…), but those formats have not been tested.
 
-- **Guide**: [GUIDE.en.md](GUIDE.en.md) (installation, use, troubleshooting) · [API](API.en.md)
+- **Guide**: [website](https://livetv-ad-detector.reneboulard.com/en/), easier to read, in tabs
+  (installation, use, troubleshooting) · also in this repository: [GUIDE.en.md](GUIDE.en.md) · [API](API.en.md)
 - **Download**: [Releases](../../releases/latest) — the code archive, `SHA256SUMS`,
   its signature `SHA256SUMS.sig` and the public key `signataires`.
   Verify before installing (see the guide, *Verify and extract the archive*).
@@ -25,7 +26,8 @@ Essayé avec la télévision nord-américaine captée en ondes (signal ATSC). Il
 devrait fonctionner avec d'autres enregistrements d'Emby (DVB, IPTV…), mais ces
 formats n'ont pas été essayés.
 
-- **Guide** : [GUIDE.md](GUIDE.md) (installation, utilisation, dépannage) · [API](API.md)
+- **Guide** : [site web](https://livetv-ad-detector.reneboulard.com/fr/), plus facile à lire, en onglets
+  (installation, utilisation, dépannage) · aussi dans ce dépôt : [GUIDE.md](GUIDE.md) · [API](API.md)
 - **Téléchargement** : [Releases](../../releases/latest) — l'archive du code,
   `SHA256SUMS`, sa signature `SHA256SUMS.sig` et la clé publique `signataires`.
   Vérifier avant d'installer (voir le guide, « Vérifier et décompresser l'archive »).

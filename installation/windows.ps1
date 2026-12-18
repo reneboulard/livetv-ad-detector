@@ -22,8 +22,12 @@ Options :
   -Desinstaller       retire la tâche, la règle du pare-feu et le code ; les données
                       seulement après confirmation (Emby n'est jamais modifié)
   -Forcer             installe même si un autre détecteur semble déjà en place
+  -MettreAJour, -Update  met à jour depuis GitHub (installation\mettre-a-jour.ps1), en administrateur :
+                      powershell -ExecutionPolicy Bypass -File "C:\Program Files\Detecteur\installation\windows.ps1" -MettreAJour
+                      avec -Check (vérifier seulement), -Force, -Version <étiquette>
 
-Code de sortie : 0 si le bilan final est bon, 1 sinon.
+Code de sortie : 0 si le bilan final est bon, 1 sinon (mise à jour : voir
+l'aide de mettre-a-jour.ps1).
 #>
 [CmdletBinding()]
 param(
@@ -39,12 +43,35 @@ param(
     [switch]$Essai,
     [switch]$Verifier,
     [switch]$Desinstaller,
-    [switch]$Forcer
+    [switch]$Forcer,
+    [Alias('Update')][switch]$MettreAJour,
+    [switch]$Check,
+    [switch]$Force,
+    [string]$Version = ''
 )
 # « Continue » : sous PowerShell 5.1, « Stop » ferait d'un simple message d'un
 # programme sur stderr (py.exe, pip, ffmpeg) une erreur fatale. Les échecs sont
 # vérifiés un par un ($LASTEXITCODE, Test-Path).
 $ErrorActionPreference = 'Continue'
+# Mise à jour : confiée à mettre-a-jour.ps1 (il installe ensuite la nouvelle
+# version en relançant le windows.ps1 de celle-ci).
+if ($MettreAJour) {
+    $maj = @{}
+    # Sans -Dossier : celui de ce script s'il est installé, sinon (script tiré
+    # d'une archive décompressée ailleurs) l'emplacement par défaut.
+    $ici = Split-Path -Parent $PSScriptRoot
+    if (-not $PSBoundParameters.ContainsKey('Dossier') -and (Test-Path (Join-Path $ici 'config.json')) -and
+        (Test-Path (Join-Path $ici '.venv\Scripts\python.exe'))) { $Dossier = $ici }
+    $maj['Dossier'] = $Dossier
+    if ($Check) { $maj['Check'] = $true }
+    if ($Force) { $maj['Force'] = $true }
+    if ($Version) { $maj['Version'] = $Version }
+    & (Join-Path $PSScriptRoot 'mettre-a-jour.ps1') @maj
+    exit $LASTEXITCODE
+}
+if ($Check -or $Force -or $Version) {
+    Write-Host '-Check, -Force et -Version vont avec -MettreAJour' -ForegroundColor Red; exit 2
+}
 $Tache = 'Détecteur de publicités - outil web'
 
 function Etape($t) { Write-Host ""; Write-Host "== $t" -ForegroundColor Cyan }
@@ -464,6 +491,7 @@ Write-Host "     Application : $VPy"
 Write-Host "     Arguments   : `"$Dossier\postprocess.py`" `"{path}`" `"{channelname}`" `"{channelnumber}`""
 Write-Host '   (ou : ⚙ Gestion > Configuration avec Emby, dans l''outil)'
 Write-Host "   Revérifier plus tard : powershell -ExecutionPolicy Bypass -File `"$Dossier\installation\windows.ps1`" -Verifier"
+Write-Host "   Mise à jour depuis GitHub : powershell -ExecutionPolicy Bypass -File `"$Dossier\installation\windows.ps1`" -MettreAJour (-Check pour seulement vérifier)"
 
 if (-not $Essai) {
     if (-not $SansTache) { Start-Sleep -Seconds 3 }     # le temps que l'outil démarre

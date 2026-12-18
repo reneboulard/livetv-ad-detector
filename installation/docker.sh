@@ -21,11 +21,15 @@
 #   --sans-bibliotheques ne pas monter les bibliothèques d'Emby (exports vers --bibliotheque seulement)
 #   --essai              affiche ce qui serait fait, sans rien changer
 #   --verifier           ne fait que le bilan de l'installation en place (rien n'est changé)
+#   --mettre-a-jour, --update  met à jour depuis GitHub (installation/mettre-a-jour.sh),
+#                        avec le compte qui a installé : sh installation/docker.sh --mettre-a-jour
+#                        avec --check (vérifier seulement), --force, --version <étiquette>
 #
 # Code de sortie : 0 si le bilan final est bon, 1 sinon.
 set -eu
 
 ENREG=; BIBLIO=; DONNEES=; EMBY=; PUBLIER=127.0.0.1; PORT=8765; VAAPI=0; ESSAI=0; VERIFIER=0; SANS_BIB=0
+MAJ=0; MAJ_ARGS=
 while [ $# -gt 0 ]; do
   case "$1" in
     --enregistrements) ENREG=$2; shift ;;
@@ -38,11 +42,21 @@ while [ $# -gt 0 ]; do
     --sans-bibliotheques) SANS_BIB=1 ;;
     --essai) ESSAI=1 ;;
     --verifier) VERIFIER=1 ;;
-    -h|--help) sed -n '2,28p' "$0"; exit 0 ;;
+    --mettre-a-jour|--update) MAJ=1 ;;
+    -c|--check) MAJ_ARGS="$MAJ_ARGS --check" ;;
+    -f|--force) MAJ_ARGS="$MAJ_ARGS --force" ;;
+    --version) MAJ_ARGS="$MAJ_ARGS --version $2"; shift ;;
+    -h|--help) sed -n '2,/^set /p' "$0" | sed '$d'; exit 0 ;;
     *) printf '%s\n' "Option inconnue : $1 (--help)"; exit 2 ;;
   esac
   shift
 done
+# Mise à jour : confiée à mettre-a-jour.sh (il relance ensuite ce script).
+if [ "$MAJ" = 1 ]; then
+  # shellcheck disable=SC2086 # options simples, sans espaces
+  exec sh "$(dirname "$0")/mettre-a-jour.sh" --dossier "$(cd "$(dirname "$0")/.." && pwd)" $MAJ_ARGS
+fi
+[ -z "$MAJ_ARGS" ] || { printf '%s\n' "--check, --force et --version vont avec --mettre-a-jour (--help)"; exit 2; }
 
 etape() { echo; printf '%s\n' "== $*"; }
 ok() { printf '%s\n' "   ok : $*"; }
@@ -427,7 +441,7 @@ fi
 
 etape "Terminé"
 printf '%s\n' "   Outil : http://$(adresse):$PORT"
-printf '%s\n' "   Mise à jour : décompresser la nouvelle version, y copier docker/.env, relancer ce script."
+printf '%s\n' "   Mise à jour depuis GitHub : sh $CODE/installation/docker.sh --mettre-a-jour (--check pour seulement vérifier)"
 printf '%s\n' "   Revérifier plus tard : sh $CODE/installation/docker.sh --verifier"
 
 if [ "$ESSAI" = 0 ]; then
