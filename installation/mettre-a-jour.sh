@@ -267,9 +267,11 @@ if [ -z "$OCCUPE" ] && [ -n "$(ls -A "$DONNEES/demandes/en_cours" 2>/dev/null)" 
   OCCUPE="demande d'analyse en cours ($DONNEES/demandes/en_cours)"
 fi
 if [ -z "$OCCUPE" ]; then
+  # Un enfant fini que l'outil n'a pas encore ramassé (zombie, « <defunct> » : recalcul
+  # ou copie lancés après une validation) ne travaille plus : il ne compte pas.
   for pid in $(pgrep -f 'python[0-9.]* .*outil/serveur\.py' 2>/dev/null || true); do
-    E=$(pgrep -a -P "$pid" 2>/dev/null | head -1 || true)
-    [ -n "$E" ] && OCCUPE="l'outil travaille (export, réparation ou assistant) : $E" && break
+    E=$(ps -o stat=,pid=,args= --ppid "$pid" 2>/dev/null | awk '$1 !~ /^Z/ {$1=""; print; exit}' || true)
+    [ -n "$E" ] && OCCUPE="l'outil travaille (export, réparation ou assistant) :$E" && break
   done
 fi
 if [ -z "$OCCUPE" ] && [ -n "$ENREG" ] && [ -d "$ENREG" ]; then
