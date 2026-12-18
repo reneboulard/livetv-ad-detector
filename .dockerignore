@@ -1,0 +1,22 @@
+# Image : le code seulement. Données, sauvegardes, copies de travail et fichiers
+# personnels (config.json, acces.json, repères, clips des chaînes) restent dehors.
+*
+!requirements.txt
+!LICENCES-TIERS.md
+!LICENSE
+!ASSISTANT.md
+!API.md
+!API.en.md
+!GUIDE.md
+!GUIDE.en.md
+!langues/*.json
+!*.py
+!outil/*.py
+!outil/web/*.html
+!outil/web/*.js
+!outil/web/*.css
+!outils/*.py
+!scripts_emby/*
+!docker/entree.py
+!docker/Dockerfile
+**/__pycache__

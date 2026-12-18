@@ -1,0 +1,73 @@
+# Exemple : Emby ET le détecteur dans Docker, sur la même machine (cas essayé le
+# 2026-12-11 sous WSL : emby/embyserver 4.10.3 et beta 4.11.0.24).
+#
+#     cp .env.exemple .env      (ENREGISTREMENTS, BIBLIOTHEQUE, MOT_DE_PASSE_FICHIER…)
+#     docker compose -f docker-compose.emby.yml up -d --build
+#
+# Points qui comptent (voir GUIDE.md, 4.4) :
+# - Les deux conteneurs tournent sous le MÊME utilisateur (UID/GID d'Emby = PUID/PGID
+#   du détecteur) : le détecteur écrit les .edl qu'Emby doit pouvoir lire.
+# - Les deux voient les enregistrements au même chemin (/enregistrements) : rien à
+#   traduire. Dans Emby, Télé en direct -> Paramètres du DVR, mettre le dossier
+#   d'enregistrement (et ceux des séries et des films) à /enregistrements. Sinon
+#   Emby enregistre dans /config/data/livetv/recordings, que le détecteur ne voit pas.
+# - Post-traitement d'Emby : programme /bin/sh, arguments
+#     /scripts/demande.sh "{path}" "{channelname}" "{channelnumber}"    (par fichier)
+#   ou /scripts/analyser.sh "{path}" "{channelname}" "{channelnumber}"  (par l'API)
+# - Emby 4.11 et plus lit les .edl lui-même ; avant, il faut le plugin ComSkipper.
+name: emby-detecteur
+
+services:
+  emby:
+    image: emby/embyserver:latest
+    container_name: emby
+    restart: on-failure
+    environment:
+      UID: "${PUID:-1000}"
+      GID: "${PGID:-1000}"
+      GIDLIST: "${PGID:-1000}"           # + groupe video/render pour /dev/dri (doc d'Emby)
+      TZ: "${TZ:-America/Toronto}"
+      DETECTEUR_DEMANDES: /demandes       # pour demande.sh
+      DETECTEUR_URL: http://detecteur:8765
+      DETECTEUR_JETON_FICHIER: /config/detecteur-jeton   # pour analyser.sh
+    ports:
+      - "8096:8096"
+    volumes:
+      - "${EMBY_CONFIG:-./emby-config}:/config"
+      - "${ENREGISTREMENTS:?indiquer ENREGISTREMENTS dans .env}:/enregistrements"
+      # Bibliothèque : AU MÊME CHEMIN que dans le détecteur. Créer les bibliothèques
+      # d'Emby dans /bibliotheque (ex. /bibliotheque/Series, /bibliotheque/Films) :
+      # le détecteur les propose alors à l'export sans rien traduire. Une autre
+      # bibliothèque (autre disque) : la même ligne dans les deux services.
+      - "${BIBLIOTHEQUE:?indiquer BIBLIOTHEQUE dans .env}:/bibliotheque"
+      #- /mnt/g/Films:/bibliotheque-g
+      - "${DONNEES:-./donnees}/demandes:/demandes"
+      - ../scripts_emby:/scripts:ro
+
+  detecteur:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: detecteur:local
+    container_name: detecteur
+    restart: unless-stopped
+    user: "${PUID:-1000}:${PGID:-1000}"
+    ports:
+      - "${PUBLIER:-127.0.0.1}:${PORT:-8765}:8765"
+    environment:
+      TZ: "${TZ:-America/Toronto}"
+      DETECTEUR_CHEMINS: "${CHEMINS:-[]}"           # mêmes chemins des deux côtés
+      DETECTEUR_UTILISATEUR: "${UTILISATEUR:-admin}"
+      DETECTEUR_MOT_DE_PASSE: "${MOT_DE_PASSE:-}"
+      DETECTEUR_MOT_DE_PASSE_FICHIER: "${MOT_DE_PASSE_FICHIER:-}"
+      DETECTEUR_ASSISTANT: "${ASSISTANT_ACTIF:-non}"
+      ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
+    volumes:
+      - "${DONNEES:-./donnees}:/donnees"
+      - "${ENREGISTREMENTS:?indiquer ENREGISTREMENTS dans .env}:/enregistrements"
+      - "${BIBLIOTHEQUE:?indiquer BIBLIOTHEQUE dans .env}:/bibliotheque"
+      #- /mnt/g/Films:/bibliotheque-g          (même ligne que dans le service emby)
+      # Configuration d'Emby en lecture seule : minuteries (marges réelles) et
+      # bibliothèques proposées à l'export. Le journal du détecteur va alors dans
+      # <DONNEES>/journaux.
+      - "${EMBY_CONFIG:-./emby-config}:/emby/programdata:ro"

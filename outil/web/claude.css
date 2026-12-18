@@ -1,0 +1,30 @@
+/* Panneau latéral de l'assistant Claude */
+#panneau-claude { position: fixed; top: 0; right: 0; bottom: 0; width: min(480px, 100vw); z-index: 5;
+  background: var(--carte); border-left: 1px solid var(--bord-fort); box-shadow: -6px 0 18px rgba(0,0,0,.12);
+  display: flex; flex-direction: column; }
+.pc-entete { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--bord); }
+.pc-entete #pc-fermer { margin-left: auto; font-size: 16px; }
+.pc-taches { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; padding: 8px 14px; border-bottom: 1px solid var(--bord); }
+.pc-taches button { font-size: 13px; padding: 3px 10px; }
+#pc-fil { flex: 1; overflow-y: auto; padding: 10px 14px; display: flex; flex-direction: column; gap: 6px; }
+#pc-fil .ev { font-size: 13.5px; line-height: 1.45; }
+#pc-fil .ev.texte { white-space: pre-wrap; }
+#pc-fil .ev.usager { align-self: flex-end; background: var(--val-fond); border-radius: 10px; padding: 6px 10px; max-width: 90%; white-space: pre-wrap; }
+#pc-fil .ev.outil { color: var(--muted); font-size: 12.5px; font-family: ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
+#pc-fil .ev.refus { color: var(--det); font-size: 12.5px; }
+#pc-fil .ev.decision, #pc-fil .ev.sauvegarde, #pc-fil .ev.fin { color: var(--muted); font-size: 12.5px; }
+#pc-fil .ev.erreur { color: var(--det); font-weight: 600; }
+#pc-fil .vide { color: var(--muted); font-size: 13.5px; }
+#pc-decisions:empty { display: none; }
+#pc-decisions { padding: 8px 14px; border-top: 1px solid var(--bord); background: var(--det-fond); }
+.pc-demande { font-size: 13.5px; margin: 4px 0 8px; }
+.pc-demande code { display: block; font-size: 12px; margin: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 140px; overflow: auto;
+  background: var(--carte); border: 1px solid var(--bord); border-radius: 6px; padding: 4px 6px; }
+.pc-demande button { margin-right: 6px; }
+.pc-saisie { border-top: 1px solid var(--bord); padding: 8px 14px 12px; }
+.pc-saisie textarea { width: 100%; font: inherit; font-size: 14px; color: var(--texte); background: var(--carte);
+  border: 1px solid var(--bord-fort); border-radius: 6px; padding: 6px 8px; resize: vertical; }
+.pc-boutons { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
+.pc-aide { flex-basis: 100%; }
+#claude-pastille { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--alerte); margin-left: 3px; vertical-align: 1px; }
+#claude-pastille.travail { background: var(--accent); }

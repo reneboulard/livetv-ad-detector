@@ -1,0 +1,1267 @@
+# Ad detector for Emby — guide
+
+<!-- page: comment | How it works -->
+
+The detector finds the ad breaks in Emby recordings and writes, next to each
+video, an `.edl` file that Emby uses to offer **skip ad**. A web page lets you
+**validate** the breaks frame by frame; each validation is used to **learn** the
+channel's habits. The same page **exports** a copy of the video without the
+ads.
+
+It has been tested with North American over-the-air television (ATSC
+signal). It should work with other Emby recordings (DVB, IPTV…), but without
+guarantee: those formats have not been tested. It is not tied to any channel:
+everything is learned from **your** validated recordings.
+
+> This is the English version of `GUIDE.md`. The page, its server messages
+> and the log follow the [language setting](#interface-language); only the
+> command-line tools (`acces.py`…) stay in French.
+
+## The path of a recording
+
+```
+ Emby records a show
+        |
+        v
+ the detector analyzes it (a few minutes)
+        |
+        v
+ .edl file written next to the video  --->  Emby offers to skip the ad
+        |
+        v
+ you validate the breaks in the web page (optional)
+        |
+        v
+ the detector learns the channel's habits  --->  better detections next time
+```
+
+1. At the end of each recording, Emby runs the **post-processing**: it
+   notifies the detector, with the video's path and the channel's name.
+2. The detector **analyzes** the video, then writes next to it an `.edl` file:
+   the list of ad breaks.
+3. During playback, Emby reads this file and offers to **skip the ad**
+   (Emby 4.11 and later; with Emby 4.10, the ComSkipper plugin).
+4. In the detector's web page, you can **validate** the breaks: correct them
+   frame by frame if needed, then « ✓ Validate ».
+5. Each validation is used to **learn** the channel and its shows: the next
+   recordings are detected better.
+
+## How it finds the breaks
+
+- the **channel logo**, which disappears during the ads;
+- the **black frames** and **silences** between two ads;
+- what it has **learned from your validations**: logo delay, usual length of
+  the breaks, bumpers and channel branding that come back, ads already heard;
+- for a show that comes back, its **usual format** (start, end, number and
+  length of the breaks).
+
+Everything happens on your machine: nothing is sent elsewhere (except, if you
+turn it on, the [Claude assistant](#claude-assistant-optional)).
+
+## Do you have to validate?
+
+No, but it is what makes it good. Without validation, the detector applies
+cautious rules: the `.edl` only contains the breaks it is sure of
+([default settings](#without-validation-default-settings)). After 3 to 5
+validated recordings per channel, detections get much better.
+
+## What you can do next
+
+- **Skip ads** in Emby, thanks to the `.edl`.
+- **Export** an ad-free copy into an Emby library, cut to the frame and
+  checked frame by frame ([Ad-free export](#ad-free-export)).
+- Let the detector make, on its own after each recording, an ad-free copy or
+  a chaptered copy ([Automatic cut](#automatic-cut)).
+
+## Where to start
+
+1. [Download](#what-you-need): check that the machine is suitable, then
+   download and check the archive.
+2. [Installation](#how-emby-and-the-detector-talk-to-each-other): choose the
+   method that fits your Emby, then follow its page.
+3. [Connect Emby](#connect-emby): set up the post-processing.
+4. [First days](#first-days): validate the first recordings.
+
+<!-- page: telechargement | Download -->
+
+## What you need
+
+- Depending on the [method chosen](#how-emby-and-the-detector-talk-to-each-other):
+  **Ubuntu** or **Windows** without Docker, or **Docker** with Docker Compose
+  on Linux or Windows.
+- **Emby** recording TV (DVR), with access to its settings.
+- Emby's recording folder, readable and writable by the detector (it writes
+  the `.edl` files there), whether the detector is installed directly or in
+  Docker.
+- About 40 MB of data per hour of measured recording, 1 GB for the image.
+
+**Machine**
+
+| | Minimum | Recommended |
+|---|---|---|
+| Processor | 4 cores, 8 threads (x86-64) | 8 cores or more |
+| Memory | 8 GB | 16 GB |
+| Graphics card | none | optional, speeds up exports (see [graphics card](#using-the-graphics-card-optional)) |
+
+Measured peak memory (on top of the rest of the system and Emby): measuring a
+2-hour 1080i movie 0.9 GB, detection 1 GB, x264 export 0.8 GB (0.35 GB with
+NVENC), recalibrating one channel's profiles 0.9 GB (32 validations); it
+barely grows with the number of validations.
+
+The processor affects how long things take, not whether they work. For one
+hour of 720p: measuring takes about 1 minute on a recent desktop processor
+(12 cores), 7 to 8 minutes on a small 4-core processor; an ad-free copy, from a
+few minutes (graphics card or fast processor) to half an hour.
+
+## Where to get the versions
+
+The versions are published on GitHub, with no account and no invitation:
+[the most recent one](https://github.com/reneboulard/emby-ad-detector/releases/latest), with the earlier ones listed on the same page.
+Each version has the code archive `detecteur-<version>.tar.gz`, `SHA256SUMS`,
+its signature `SHA256SUMS.sig` and the public key `signataires`: download all
+four into the same folder. The testers' site (by invitation) offers the same
+files, signed with the same key.
+
+The fingerprint of the key in `signataires` must be this one: it is what
+proves that the files really come from the author.
+
+```sh
+cut -d" " -f3- signataires | ssh-keygen -lf -    # SHA256:rhgwt8UI4Xj83+UG369HpQ9W3UObdE/GkSspKmiuu3A
+```
+
+<!-- bloc: versions -->
+
+## Check and unpack the archive
+
+Whatever the method, you start from the code archive,
+`detecteur-<version>.tar.gz`, with `SHA256SUMS`, its signature `SHA256SUMS.sig`
+and the public key `signataires`, all downloaded into the same folder. Check
+them (Linux, WSL; on Windows, in PowerShell, with OpenSSH's `ssh-keygen` and
+`Get-FileHash`):
+
+```sh
+ssh-keygen -Y verify -f signataires -I detecteur@publication -n detecteur -s SHA256SUMS.sig < SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS
+```
+
+Then extract it; the archive creates a `detecteur` folder:
+
+```sh
+tar -xzf detecteur-<version>.tar.gz          # Linux, WSL, and Windows 10 or later (PowerShell)
+```
+
+`<version>` is the part of the downloaded file's name (for example
+`detecteur-1111a56.tar.gz`); on the testers' site, the download page shows
+the exact command under the link. Without retyping anything, from the download folder, these lines
+take the most recent detector archive (the Docker image is left out), show its
+name and extract it:
+
+```sh
+f=$(ls -t detecteur-*.tar.gz | grep -v -- -image | head -1); echo "$f"; tar -xzf "$f"    # Linux, WSL
+```
+
+```powershell
+$f = Get-ChildItem detecteur-*.tar.gz -Exclude *-image* | Sort-Object LastWriteTime | Select-Object -Last 1; $f.Name; tar -xzf $f.Name    # Windows (PowerShell)
+```
+
+The following sections write `tar -xzf detecteur-<version>.tar.gz`; either of
+these lines does the same thing.
+
+The file `detecteur-<version>-image.tar.gz`, when offered, is the Docker image
+already built (`docker load -i …`): optional, the scripts build the image from
+the archive.
+
+<!-- page: installation/choisir | Installation / Choosing a method -->
+
+## How Emby and the detector talk to each other
+
+Emby and the detector are two independent programs. The detector needs only
+three things: **see the videos** (and write the `.edl` next to them), **be
+told** when a recording ends, and, if possible, **read Emby's timers**
+(padding, schedule). Choose the method according to how these three exchanges
+will work for you.
+
+**A. Both on the same machine, no container** ([Ubuntu](#ubuntu-without-docker), [Windows](#windows-without-docker))
+
+```
++--------------------------------- machine ---------------------------------+
+|                                                                           |
+|  +------------------+                          +------------------------+ |
+|  | Emby             |  -- runs the program  -->| Detector (Python)      | |
+|  |  records the     |     postprocess.py       |  measures, detects     | |
+|  |  video           |     "{path}" …           |  web tool :8765        | |
+|  |                  |                          |                        | |
+|  |  reads the .edl <|---- same disk -----------|-> writes the .edl      | |
+|  |  timers       ---|---- same disk -----------|-> read directly        | |
+|  |  ffmpeg 5.1   ---|---- same program --------|-> used as is           | |
+|  +------------------+                          +------------------------+ |
+|                                                                           |
++---------------------------------------------------------------------------+
+   The simplest: nothing to share, same paths, same account as Emby.
+```
+
+**B. The detector in a container** ([Docker on Linux](#docker-on-linux-server-nas), [on Windows](#docker-on-windows); or on another machine)
+
+```
++------------ Emby's machine ------------+      +------ detector's container -------+
+|                                        |      |                                    |
+|  Emby                                  |      |  Detector (Python + its ffmpeg)    |
+|                                        |      |                                    |
+|  recordings            <==============>|======|=> /enregistrements                 |
+|  folder                  mounted volume|      |    reads the video, writes .edl    |
+|                          (or Samba/NFS)|      |                                    |
+|  Emby data             ===============>|======|=> /emby  (read-only)              |
+|  (timers)                mounted volume|      |    padding, schedule, libraries    |
+|                                        |      |                                    |
+|  post-processing:                      |      |                                    |
+|  demande.sh  ---- file dropped ------->|------|-> /donnees/demandes                |
+|   or analyser.sh -- HTTP + token ----->|------|-> :8765 /api/v1/analyser           |
+|                                        |      |                                    |
+|  browser   <------- HTTP, password     |------|-- web tool :8765 (published port) |
+|                                        |      |                                    |
+|  Emby API :8096 <-- HTTP (optional)    |------|-- « Configuration » assistant      |
+|  (check the machine's firewall)        |      |                                    |
++----------------------------------------+      +------------------------------------+
+   More isolated, but each arrow needs setting up: volumes and permissions
+   (PUID:PGID), path translation (CHEMINS), Emby's access to demandes/, firewall.
+   See « Before installing: check the host » (Docker on Linux).
+```
+
+In short:
+
+| Your installation | Method |
+|---|---|
+| Emby installed directly on Ubuntu or Windows, nothing in containers | **A**: [Ubuntu](#ubuntu-without-docker) or [Windows](#windows-without-docker) |
+| Server or NAS where everything runs in containers | **B**: [Docker on Linux](#docker-on-linux-server-nas) |
+| Windows, without installing Python | **B**: [Docker on Windows](#docker-on-windows) |
+| Detector on a different machine from Emby | **B**, with a network share (Samba, NFS) instead of volumes, and the HTTP call for requests |
+
+Three methods to choose from:
+
+| Method | For whom |
+|---|---|
+| [Ubuntu, without Docker](#ubuntu-without-docker) | Emby installed directly on Ubuntu (`.deb` package): the detector uses Emby's ffmpeg and runs as the same user. |
+| [Windows, without Docker](#windows-without-docker) | Emby installed directly on Windows: the detector uses Emby's ffmpeg and, if installed, VideoReDo. |
+| [Docker on Linux](#docker-on-linux-server-nas) | Server or NAS that already runs its services in containers, Emby included or not. |
+| [Docker on Windows](#docker-on-windows) | Windows machine, without installing Python. |
+
+<!-- page: installation/ubuntu | Installation / Ubuntu -->
+
+## Ubuntu, without Docker
+
+Tried on Ubuntu 24.04 and 22.04. The script `installation/ubuntu.sh` does all
+the steps below; they are described so you know what it does, or to do them by
+hand.
+
+**What the installation sets up**
+
+| What | Where | Owned by |
+|---|---|---|
+| Code | `/opt/detecteur` | `root` (the service cannot modify it) |
+| Python and numpy | `/opt/detecteur/.venv` | `root` |
+| ffmpeg launchers | `/opt/detecteur/bin` | `root` |
+| Settings | `/opt/detecteur/config.json` | `root` |
+| Data (measurements, validations, profiles, password…) | `/var/lib/detecteur` | service user |
+| Web tool service | `/etc/systemd/system/detecteur.service` | `root` |
+
+The service user is Emby's (`emby`): the detector writes the `.edl` files next
+to Emby's videos and reads its timers. Without Emby on the machine, the script
+creates the user `detecteur`.
+
+### Ubuntu: with the script
+
+```sh
+tar -xzf detecteur-<version>.tar.gz
+sudo sh detecteur/installation/ubuntu.sh             # tool on this machine only
+sudo sh detecteur/installation/ubuntu.sh --reseau    # tool open to the local network
+```
+
+The script stops at the first problem and says which one. At the end, it asks
+for the tool's user name and password (at least 10 characters), then shows the
+tool's address and the two lines to put in Emby ([Connect Emby](#connect-emby)). `--essai` shows
+what it would do without changing anything; `--help` gives the other options
+(`--assistant`, `--port`, `--dossier`, `--donnees`, `--enregistrements`,
+`--ffmpeg-systeme`, `--sans-service`).
+
+**Summary**: at the end, the script runs all the checks again (service running
+and enabled at startup, the tool answers at its address, ffmpeg and its
+series, Python modules, folders and write permissions, password) and ends with
+`INSTALLATION RÉUSSIE` (installation succeeded) or `INSTALLATION À CORRIGER`
+(installation to fix), with the `ERREUR` lines to fix; exit code 0 or 1. To
+check again later (after an Emby update, a restart…), without changing
+anything: `sudo sh /opt/detecteur/installation/ubuntu.sh --verifier`.
+
+**Update**: extract the new version and run the same script again. The code is
+replaced; `config.json`, the data, the password and the Python environment are
+kept.
+
+**A detector already in place**: before installing, the script looks for
+another detector on the machine (a detector process outside the installation
+folder, a `detecteur` container, the tool's port already in use) and stops,
+naming it: check that you are on the right machine. An update of the same
+folder is not affected. To install anyway: `--forcer` (with `--port` if the
+port is in use).
+
+**Uninstalling**:
+
+```sh
+sudo sh /opt/detecteur/installation/ubuntu.sh --desinstaller
+```
+
+Removes the `detecteur` service (only if it runs this folder) and the code; the
+data (`/var/lib/detecteur`) is deleted only after confirmation. Copy the
+script elsewhere first if you want to keep it: it is in the removed folder.
+Emby is not modified: clear its post-processing yourself. The `.edl` files
+already written stay next to the videos.
+
+### Ubuntu: what the script does, step by step
+
+1. **System**: run as `root`, from the extracted folder.
+2. **Python 3.11 or later** (`python3 --version`). Ubuntu 24.04 has Python
+   3.12; Ubuntu 22.04 only has 3.10: the script installs `python3.11` and
+   `python3.11-venv` alongside, without touching the system Python.
+3. **Emby and user**: Emby Server in `/opt/emby-server`; Emby's recording
+   folder (`/var/lib/emby/data/livetv/recordings` by default, otherwise
+   `--enregistrements`).
+4. **Code** copied into `/opt/detecteur`, owned by `root`.
+5. **ffmpeg**: Emby's, preferably. It is the same series (5.1) as the Docker
+   image and the Windows installation, so the same measurements. It does not
+   run on its own (it needs Emby's libraries): the script creates
+   `/opt/detecteur/bin/ffmpeg` and `ffprobe` based on Emby's launcher
+   (`/opt/emby-server/bin/emby-ffmpeg`). Without Emby, or with
+   `--ffmpeg-systeme`, it uses Ubuntu's ffmpeg (6.1 on 24.04, 4.4 on 22.04):
+   detection works, but measurements taken with two different ffmpeg versions
+   may differ slightly. Check: `/opt/detecteur/bin/ffmpeg -version`.
+6. **Python environment**: `python3 -m venv /opt/detecteur/.venv`, then
+   `pip install -r requirements.txt` (numpy); with `--assistant`, also
+   `claude-agent-sdk`.
+7. **Data and settings**: `/var/lib/detecteur` given to the service user;
+   **`/opt/detecteur/config.json`** (with the code, not with the data) written
+   if it does not exist yet:
+
+   ```json
+   {
+     "enregistrements": "/var/lib/emby/data/livetv/recordings",
+     "emby": "/var/lib/emby",
+     "bibliotheque": "/var/lib/detecteur/exports",
+     "archive": "/var/lib/detecteur/archive",
+     "donnees": "/var/lib/detecteur",
+     "ffmpeg": "/opt/detecteur/bin/ffmpeg",
+     "ffprobe": "/opt/detecteur/bin/ffprobe",
+     "ecoute": "127.0.0.1",
+     "port": 8765,
+     "assistant": false
+   }
+   ```
+
+   `ecoute`: `127.0.0.1` for this machine only, `0.0.0.0` for the network (a
+   password is then required). The export libraries are then chosen in the
+   tool (« ⚙ Management → Configuration with Emby »).
+
+   **Two settings files**:
+
+   | File | Written by | Contains |
+   |---|---|---|
+   | `/opt/detecteur/config.json` | the script, then you (`sudo nano`, then `sudo systemctl restart detecteur`) | paths, ffmpeg, port, listening address |
+   | `/var/lib/detecteur/reglages-outil.json` | the web tool (the service cannot modify `config.json`, which belongs to `root`) | libraries, Emby, export profiles; **takes precedence** over `config.json` |
+
+   With a graphics card (`/dev/dri`), the service user is added to the
+   `render` and `video` groups (VA-API export, see [graphics card](#using-the-graphics-card-optional)).
+8. **Check as the service user**: modules load, ffmpeg path, writing in the
+   recording folder and in the data. A folder that cannot be written is
+   reported: without this permission, no `.edl`.
+9. **systemd service** `detecteur` (web tool), enabled at startup; it does not
+   start until a password is set. Commands: `systemctl status detecteur`,
+   `journalctl -u detecteur`.
+10. **Password**:
+    `cd /opt/detecteur && sudo -u emby env HOME=/var/lib/detecteur .venv/bin/python outil/acces.py definir <name>`.
+
+### Ubuntu: after installation
+
+- Open the tool (`http://localhost:8765`, or the machine's address with
+  `--reseau`) and sign in.
+- [Connect Emby](#the-post-processing-program) (« direct installation » case).
+- Try it on a **copy** of a recording, the way Emby will call it:
+
+  ```sh
+  sudo -u emby env HOME=/var/lib/detecteur /opt/detecteur/.venv/bin/python \
+    /opt/detecteur/postprocess.py "/var/lib/emby/data/livetv/recordings/essai/copie.ts" "CHAINE" "2.1"
+  ```
+
+  Expected: `copie.edl` next to the video, and the day's log
+  `/var/lib/emby/logs/AAAA-MM-JJ_detecteur.txt` (YYYY-MM-DD).
+- To export into an Emby library, the service user must be able to write
+  there (`sudo -u emby touch <folder>/.essai && sudo -u emby rm <folder>/.essai`);
+  otherwise the tool refuses the export before it starts.
+
+<!-- page: installation/windows | Installation / Windows -->
+
+## Windows, without Docker
+
+Tried on Windows 11, with PowerShell 5.1 (Windows' own). The script
+`installation\windows.ps1` does all the steps below; they are described so you
+know what it does, or to do them by hand.
+
+**What the installation sets up**
+
+| What | Where |
+|---|---|
+| Code | `C:\Program Files\Detecteur` |
+| Python and numpy | `C:\Program Files\Detecteur\.venv` |
+| Settings | `C:\Program Files\Detecteur\config.json` |
+| Data (measurements, validations, profiles, password…) | `C:\ProgramData\Detecteur`, writable by the machine's users (Emby and the tool write there) |
+| Starting the web tool | scheduled task « Détecteur de publicités - outil web » |
+
+### Windows: with the script
+
+Open PowerShell **as administrator** (needed for `C:\Program Files` and
+`C:\ProgramData`), then:
+
+```powershell
+tar -xzf detecteur-<version>.tar.gz
+cd detecteur
+powershell -ExecutionPolicy Bypass -File installation\windows.ps1            # tool on this machine only
+powershell -ExecutionPolicy Bypass -File installation\windows.ps1 -Reseau    # tool open to the local network
+```
+
+The script stops at the first problem and says which one. At the end, it shows
+the tool's address and the two lines to put in Emby ([Connect Emby](#the-post-processing-program)). `-Essai`
+shows what it would do without changing anything. Other options:
+`-Assistant`, `-Port`, `-Dossier`, `-Donnees`, `-Emby`, `-Enregistrements`,
+`-AuDemarrage` (tool started when Windows starts rather than when you sign
+in), `-SansTache`. With `-Dossier` and `-Donnees` outside `C:\Program Files`
+and `C:\ProgramData`, it does not need administrator rights (except `-Reseau`
+and `-AuDemarrage`).
+
+**Summary**: at the end, the script runs all the checks again (scheduled task
+present and tool running, the tool answers at its address, ffmpeg and its
+series, Python modules, folders and write permissions, password) and ends with
+`INSTALLATION RÉUSSIE` (installation succeeded) or `INSTALLATION À CORRIGER`
+(installation to fix); exit code 0 or 1. To check again later, without
+changing anything:
+`powershell -ExecutionPolicy Bypass -File "C:\Program Files\Detecteur\installation\windows.ps1" -Verifier`.
+
+**Update**: extract the new version and run the same script again. The code is
+replaced; `config.json`, the data, the password and the Python environment are
+kept.
+
+**A detector already in place**: before installing, the script looks for
+another detector on the machine (a detector tool or process started from
+elsewhere, the tool's port already in use) and stops, naming it: check that
+you are on the right machine. An update of the same folder is not affected. To
+install anyway: `-Forcer` (with `-Port` if the port is in use).
+
+**Uninstalling**, in PowerShell as administrator, from the extracted folder:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File installation\windows.ps1 -Desinstaller
+```
+
+Removes the scheduled task (only if it runs this folder), the running tool,
+the firewall rule and the code (`C:\Program Files\Detecteur`); the data
+(`C:\ProgramData\Detecteur`) is deleted only after confirmation. Add
+`-Dossier` and `-Donnees` if you had changed them. Emby is not modified: clear
+its post-processing yourself. The `.edl` files already written stay.
+
+### Windows: what the script does, step by step
+
+1. **System**: code present in the extracted folder, sufficient rights.
+2. **Python 3.11 or later**: searched with `py.exe`, in the `PATH` and in the
+   usual installation folders. The Microsoft Store shortcut
+   (`…\WindowsApps\python.exe`) is ignored: it does not work when Emby starts
+   the detector. Without Python, the script installs Python 3.12 for all users
+   (`winget install Python.Python.3.12 --scope machine`); without `winget`,
+   install it from python.org and check « Install for all users ».
+3. **Emby**: its data in `%APPDATA%\Emby-Server` (Emby started by the user) or
+   `C:\ProgramData\Emby-Server` (Emby as a service), otherwise `-Emby`. The
+   detector uses Emby's ffmpeg (`system\ffmpeg.exe`, series 5.1, the same as
+   the Docker image: same measurements). **VideoReDo** is detected: if it is
+   installed, exports and the repair of damaged recordings can use it;
+   otherwise the export is done by ffmpeg.
+4. **Code** copied into `C:\Program Files\Detecteur` (`robocopy`).
+5. **Python environment**: `python -m venv .venv`, then
+   `pip install -r requirements.txt` (numpy); with `-Assistant`, also
+   `claude-agent-sdk`. The Python started by Emby is the one in `.venv`: it
+   sees numpy whatever Emby's account.
+6. **Data and settings**: `C:\ProgramData\Detecteur`, writable by the Users
+   group. `config.json` written if it does not exist yet. The recording folder
+   is **deduced from Emby's timers** (folders where it actually recorded; for
+   example `E:\Films` and `E:\Series` give `E:\`), otherwise asked, otherwise
+   `-Enregistrements`:
+
+   ```json
+   {
+     "enregistrements": "E:\\",
+     "enregistrements_emby": ["E:\\Films", "E:\\Series"],
+     "emby": "C:\\Users\\<you>\\AppData\\Roaming\\Emby-Server",
+     "bibliotheque": "C:\\ProgramData\\Detecteur\\exports",
+     "archive": "C:\\ProgramData\\Detecteur\\archive",
+     "donnees": "C:\\ProgramData\\Detecteur",
+     "ffmpeg": "…\\Emby-Server\\system\\ffmpeg.exe",
+     "ffprobe": "…\\Emby-Server\\system\\ffprobe.exe",
+     "ecoute": "127.0.0.1",
+     "port": 8765,
+     "videoredo": true,
+     "reparation_auto": true,
+     "assistant": false,
+     "corbeille": ""
+   }
+   ```
+
+   This file is **`C:\Program Files\Detecteur\config.json`**, with the code
+   (not in `C:\ProgramData\Detecteur`). Edit it as administrator, then restart
+   the tool (scheduled task). Settings that the tool writes itself (libraries,
+   Emby, export profiles) go into this same file if it can write it, otherwise
+   into `C:\ProgramData\Detecteur\reglages-outil.json`, which then takes
+   precedence over `config.json`. Empty `corbeille`: originals deleted after
+   an export go to the Windows Recycle Bin. The export libraries are then
+   chosen in the tool (« ⚙ Management → Configuration with Emby »).
+7. **Check**: modules load, ffmpeg path, writing in the recording folder and in
+   the data. A folder that cannot be written is reported: without this
+   permission, no `.edl`.
+8. **Password**: only with `-Reseau` (`outil\acces.py definir`, at least 10
+   characters). On this machine alone, the tool opens without a password.
+9. **Firewall** (with `-Reseau`): port 8765 opened on private networks.
+10. **Scheduled task**: starts the tool without a window (`pythonw.exe
+    outil\serveur.py`) when you sign in, or when Windows starts with
+    `-AuDemarrage` (SYSTEM account: it does not see network drives connected
+    by your session; use `\\server\…` paths then). It is started right away.
+    By hand: Task Scheduler, or
+    `Start-ScheduledTask "Détecteur de publicités - outil web"`.
+
+### Windows: after installation
+
+- Open the tool (`http://localhost:8765`, or the machine's address with
+  `-Reseau`).
+- [Connect Emby](#the-post-processing-program) (« direct installation » case).
+- Try it on a **copy** of a recording, the way Emby will call it:
+
+  ```powershell
+  & "C:\Program Files\Detecteur\.venv\Scripts\python.exe" "C:\Program Files\Detecteur\postprocess.py" "E:\essai\copie.ts" "CHAINE" "2.1"
+  ```
+
+  Expected: `copie.edl` next to the video, and the day's log
+  `<Emby data>\programdata\logs\AAAA-MM-JJ_detecteur.txt` (YYYY-MM-DD).
+- If Emby runs as a Windows service (SYSTEM account or a dedicated account),
+  that account must be able to write in the recording folder and in the export
+  libraries.
+
+<!-- page: installation/docker-linux | Installation / Docker on Linux -->
+
+## Docker on Linux (server, NAS)
+
+Tried with Docker 26 and Docker Compose 2.26 (Debian). The script
+`installation/docker.sh` prepares the settings, builds the image, sets the
+password, starts the container and checks its permissions. It is meant for an
+Emby installed **outside Docker**, on the same Linux machine or on Windows
+(with WSL, see [Docker on Windows](#docker-on-windows)). Emby in Docker too: see [this section](#emby-in-docker-too).
+
+**Prerequisites**: Docker and Docker Compose
+(`sudo apt install docker.io docker-compose-v2`, or `docker-compose` depending
+on the version), and your account in the `docker` group
+(`sudo usermod -aG docker $USER`, then sign in again).
+
+### Before installing: check the host
+
+The container is isolated from the machine: it only sees the folders mounted
+into it, it runs under a chosen account, and it has its own network address.
+Five exchanges must work; better check them **before** running the script.
+
+| Who | to whom | How | What is needed |
+|---|---|---|---|
+| Emby | detector | Emby runs `demande.sh`, which drops a file into `<data>/demandes` | Emby's account can read `demande.sh` and write into `demandes/` |
+| detector | videos | reads the video, writes the `.edl` next to it | the container's account (`PUID:PGID`) can write in the recording folder |
+| detector | Emby's data | reads the timers (padding, schedule) and the libraries | Emby's folder mounted read-only |
+| detector | Emby over the network | only the « Configuration with Emby » assistant (optional) | the firewall lets the container reach Emby's port |
+| browser | web tool | port published by Docker (8765) | `127.0.0.1` (this machine) or network (`--reseau`) |
+
+**Folders: seen from the machine and from the container**
+
+| On the machine | In the container | Access | Content |
+|---|---|---|---|
+| folder where Emby records (`--enregistrements`) | `/enregistrements` | read and write | videos, `.edl` written next to them |
+| exports folder (`--bibliotheque`) | `/bibliotheque` | read and write | ad-free copies |
+| detector data (`--donnees`) | `/donnees` | read and write | measurements, profiles, log, `demandes/`, password |
+| Emby data (`--emby`) | `/emby` | read-only | timers, libraries |
+| each folder of Emby's libraries (`/mnt/Series`…) | **same path** | read and write | export destination; mounted by the script (step 4b) |
+
+Emby gives the detector the path **as Emby sees it** (`/srv/tv/Show/…ts`); the
+`CHEMINS` line of `docker/.env` translates it into the container's path
+(`/enregistrements/Show/…ts`). The script writes it itself. If Emby records
+into **several folders**, give their common folder (`/srv/tv` for
+`/srv/tv/films` and `/srv/tv/series`).
+
+**1. Does Docker answer, and under which account?**
+
+```sh
+docker info >/dev/null && echo OK          # otherwise: docker group, or sudo before the commands
+df -h /var/lib/docker                      # about 1 GB free for the image
+```
+
+**2. Where are Emby's folders, and who owns them?**
+
+```sh
+id emby                                    # Emby's account (.deb package: « emby »)
+ls -ld /var/lib/emby                       # Emby's data (.deb package); Emby's Docker image: its /config
+ls -ld /srv/tv                             # folder where Emby records (Dashboard > Live TV)
+```
+
+The container takes the owner of the recording folder as `PUID:PGID`: usually
+Emby's account. It therefore writes its `.edl` files with the same rights as
+Emby.
+
+**3. Data folder: Emby must be able to enter it.** Emby drops its requests in
+`<data>/demandes`. A folder under `/home/<you>` is often closed to other
+accounts: Emby could not write there, and no recording would be analyzed,
+without any error message. Choose a folder outside your home folder instead:
+
+```sh
+sudo mkdir -p /srv/detecteur
+sudo chown emby:emby /srv/detecteur        # same owner as the recordings
+```
+
+then `--donnees /srv/detecteur` for the script. The final summary checks this
+access.
+
+**4. Network: the web tool.** By default, the tool can only be reached from
+this machine (`127.0.0.1:8765`). With `--reseau`, Docker publishes it on all
+the machine's addresses. **Warning**: Docker adds its own iptables rules for a
+published port, which come **before** those of your firewall (`INPUT` chain);
+a host firewall therefore does not protect this port. The tool then requires a
+password; to limit who can reach it, filter in the `DOCKER-USER` chain or in
+front of the machine (router, HTTPS proxy).
+
+**5. Network: the container to Emby** (only for the « Configuration with Emby »
+assistant). The container goes out with an address from Docker's network
+(172.16 to 172.31); a host firewall that only accepts Emby from the local
+network refuses it (« Emby injoignable … timed out »). To find out before
+installing:
+
+```sh
+docker run --rm busybox wget -qO- -T 5 http://<machine address>:8096/emby/System/Info/Public
+```
+
+If no answer comes (while the same test succeeds without Docker, with `curl`),
+three choices:
+
+- don't use the assistant: it is optional, the detector does not need the
+  network to receive Emby's requests;
+- allow Docker's network to Emby's port in your firewall;
+- make the container share the machine's network: the
+  `docker/docker-compose.override.yml` file below, then Emby address
+  `http://127.0.0.1:8096` in the tool. Port 8765 is then opened directly by the
+  machine, without Docker's rules (and your firewall applies to it).
+
+```yaml
+services:
+  detecteur:
+    network_mode: host
+    ports: !reset []
+```
+
+**6. Graphics card** (optional, VA-API export): `ls /dev/dri` should show
+`renderD128`; script option `--vaapi`.
+
+### Docker: with the script
+
+```sh
+tar -xzf detecteur-<version>.tar.gz
+sh detecteur/installation/docker.sh            # tool on this machine only
+sh detecteur/installation/docker.sh --reseau   # tool open to the local network
+```
+
+Run without `sudo`, the script requires your account to be in the `docker`
+group (and a new session after adding it); otherwise it stops with « Docker ne
+répond pas » (Docker does not answer). You can also run it with `sudo`:
+`sudo sh detecteur/installation/docker.sh`. The data still goes into
+`~/detecteur-donnees` of your account, not root's.
+
+It asks for what it cannot guess (recording, export and data folders), then
+the tool's user name and password (at least 10 characters). At the end, it
+shows the tool's address and the two lines to put in Emby. Options:
+`--enregistrements`, `--bibliotheque`, `--donnees`, `--emby`, `--port`,
+`--vaapi` (export with an AMD or Intel card), `--sans-bibliotheques` (don't
+mount Emby's libraries), `--essai` (shows what it would do), `--help`.
+
+**Summary**: at the end, the script checks the password, the container
+(running, number of restarts), ffmpeg in the container, write permissions in
+`/enregistrements`, `/bibliotheque` and `/donnees`, the tool's answer and the
+request script for Emby, then ends with `INSTALLATION RÉUSSIE` (installation
+succeeded) or `INSTALLATION À CORRIGER` (installation to fix); exit code 0
+or 1. To check again later: `sh detecteur/installation/docker.sh --verifier`.
+
+**Update**: extract the new version, copy the old `docker/.env` into it (and
+`docker/docker-compose.override.yml` if it exists), run the script again: the
+image is rebuilt and the container restarted; the data does not move.
+
+**Uninstalling** (from the code folder, `detecteur/docker`):
+
+```sh
+docker compose down            # container and network
+docker rmi detecteur:local     # image
+```
+
+then, if you keep nothing: the data folder (`--donnees`, with `sudo`: its files
+belong to the container's account) and the code folder. Emby is not modified:
+clear its post-processing yourself. The `.edl` files already written stay next
+to the videos.
+
+### Docker: what the script does, step by step
+
+1. **Docker**: present, Compose present, Docker answers (`docker` group
+   rights).
+2. **Settings**: writes `docker/.env` if it does not exist yet ([Settings](#settings-dockerenv)):
+   - `ENREGISTREMENTS`: Emby's folder (`/var/lib/emby/data/livetv/recordings`
+     if it exists, otherwise asked);
+   - `DONNEES`: **outside the code folder**, to survive updates
+     (`~/detecteur-donnees` by default); `BIBLIOTHEQUE`: `<data>/exports` by
+     default; Emby's libraries are then chosen in the tool;
+   - `EMBY`: Emby's data, read-only (`/var/lib/emby` if it exists);
+   - `PUID`, `PGID`: the owner of the recording folder (the `.edl` files are
+     written next to the videos);
+   - `CHEMINS`: translation of the paths seen by Emby into the container's.
+   With `--vaapi`: `docker/docker-compose.override.yml` gives the container the
+   graphics card (`/dev/dri`, `render` group).
+3. **Data**: folder created and given to `PUID:PGID` (the container runs as
+   this user); the same for the export folder if it is empty.
+4. **Image**: `docker compose build` (about 650 MB).
+   **4b. Emby's libraries**: the script reads them (in a temporary container),
+   shows their folders and, on a simple Enter, mounts them into the container
+   **at the same path** (`docker/docker-compose.bibliotheques.yml`, also read
+   by a `docker compose` run by hand thanks to `COMPOSE_FILE` in `.env`). A
+   folder not found on the machine (disk not mounted) is reported and left
+   out. Redone at each run of the script: a library added in Emby is mounted
+   at the next update.
+5. **Password**:
+   `docker compose run --rm --entrypoint python detecteur outil/acces.py definir <name>`.
+   Without a password, the web tool refuses to start.
+6. **Start**: `docker compose up -d`, then a check that the container can write
+   in `/enregistrements`, `/bibliotheque`, `/donnees` and each mounted library.
+   A refused folder is reported with its owner, the container's account and the
+   command to give it write access (`setfacl`, or `chown`).
+7. **Emby**: writes `<data>/demande.sh` (Emby on Linux) or
+   `<data>/demande.ps1` (Emby on Windows, with WSL), already set to the data's
+   `demandes` folder, and shows the post-processing lines.
+
+### Docker: by hand
+
+```sh
+tar -xzf detecteur-<version>.tar.gz && cd detecteur/docker
+cp .env.exemple .env
+nano .env                    # see « Settings » below
+docker compose run --rm --entrypoint python detecteur outil/acces.py definir <name>
+docker compose up -d --build
+docker logs detecteur        # « Outil de validation : … »
+```
+
+The tool is then at http://localhost:8765 (on the machine itself).
+
+### Settings (`docker/.env`)
+
+| Variable | Role |
+|---|---|
+| `ENREGISTREMENTS` | folder where Emby records (required) |
+| `BIBLIOTHEQUE` | folder where ad-free exports go (required) |
+| `DONNEES` | detector data, **to back up** (default: `./donnees`; the script puts it outside the code folder) |
+| `UTILISATEUR`, `MOT_DE_PASSE_FICHIER` | access to the web page, on the **first** start only; the file contains the password (at least 10 characters) and its path is the one **seen from the container** (simplest: put it in the data, `/donnees/…`, then delete it). `MOT_DE_PASSE` works too, but stays visible in the container's environment. Simpler still: `docker compose run --rm --entrypoint python detecteur outil/acces.py definir <name>` before the first start |
+| `CHEMINS` | mapping between the paths seen by Emby and by the detector (JSON, see [Paths](#paths)) |
+| `EMBY` | Emby's data folder, read-only, optional: the detector reads each recording's actual padding there |
+| `PORT`, `PUBLIER` | page's port; `PUBLIER=127.0.0.1`: this machine only; `0.0.0.0`: the whole network (see [Security](#security)) |
+| `PUID`, `PGID` | Linux user who owns the `.edl` files written next to the videos (`id -u`, `id -g`) |
+| `TZ` | time zone of the logs |
+| `VAAPI`, `RENDER_GID` | export with an AMD or Intel card (see [graphics card](#using-the-graphics-card-optional)) |
+
+Change the password later:
+`docker compose exec detecteur python outil/acces.py definir <user>`.
+
+Other settings exist (see `config.exemple.json`); each one can also be given
+as a `DETECTEUR_<KEY>` variable in `docker-compose.yml`, for example
+`DETECTEUR_GRILLE_CHAINES: '["WXYZ"]'` or `DETECTEUR_LANGUE: en`.
+
+<!-- page: installation/docker-windows | Installation / Docker on Windows -->
+
+## Docker on Windows
+
+Two ways:
+
+- **Docker Desktop** (simplest day to day): install Docker Desktop, then the
+  same commands as for [Docker on Linux](#docker-on-linux-server-nas) in PowerShell, from the `detecteur\docker` folder.
+  Windows paths are written `E:/Recordings`. *Not tried with this project
+  yet.*
+- **Docker in WSL** (tried): `wsl --install -d Debian` (then restart), in
+  Debian `sudo apt install docker.io docker-compose` and
+  `sudo usermod -aG docker $USER` (then reopen the Debian session), finally the
+  commands of [Docker on Linux](#docker-on-linux-server-nas) from `/mnt/c/…/detecteur/docker`. Windows disks are under
+  `/mnt/c`, `/mnt/e`… The script `installation/docker.sh` works there too: it
+  recognizes WSL, translates `/mnt/e/…` paths into `E:\…` for Emby
+  (`CHEMINS`), looks for Emby's data under `/mnt/c/Users/*/AppData/Roaming`,
+  puts the detector's data in `C:\detecteur-donnees` (seen from Windows) and
+  writes the `demande.ps1` to give to Emby.
+  **Warning: WSL shuts Debian down, and therefore the detector, a few minutes
+  after the last WSL window is closed.** A session must stay open, for example
+  with a Windows scheduled task at sign-in that runs
+  `wsl.exe -d Debian --exec sleep infinity`. Without it, Emby drops its
+  requests, which are only handled the next time Debian starts.
+
+<!-- page: installation/emby | Installation / Connect Emby -->
+
+## Connect Emby
+
+At the end of each recording, Emby runs a **post-processing program** (Emby's
+DVR / Live TV settings) with the video's path and the channel's name and
+number. This program drops a request into the data's `demandes` folder; the
+detector handles it within 30 seconds. If the detector is stopped, the request
+waits.
+
+**Configuration assistant** (web tool, « ⚙ Management » → « Configuration with
+Emby »): create a temporary API key in Emby (Dashboard → API Keys) and give it
+to the assistant with Emby's address. It reads the libraries (type, folders,
+folder seen by the detector? write allowed?), the recording folders and the
+post-processing in place, lets you choose the libraries offered for export,
+writes these settings into `config.json` (backup made first) and, if you
+check the box, sets the post-processing in Emby (direct installation only; in
+a container, see [the program](#the-post-processing-program)). The key is written nowhere. The settings go into
+`config.json` if it can be modified, otherwise into
+`<data>/reglages-outil.json` (which takes precedence over `config.json`).
+Destroy the key at the end (button « 🗑 Destroy the key in Emby »). To update
+after a change in Emby: a new temporary key, and run the assistant again.
+
+### The post-processing program
+
+- **Direct installation ([Ubuntu](#ubuntu-without-docker), [Windows](#windows-without-docker))**: Emby starts the detector itself. In
+  Emby, **Live TV → Post-processing**, in **two separate fields** (putting
+  everything in the first one gives « No such file or directory »):
+  - Ubuntu: application `/opt/detecteur/.venv/bin/python`, arguments
+    `/opt/detecteur/postprocess.py "{path}" "{channelname}" "{channelnumber}"`
+  - Windows: application `C:\Program Files\Detecteur\.venv\Scripts\python.exe`, arguments
+    `"C:\Program Files\Detecteur\postprocess.py" "{path}" "{channelname}" "{channelnumber}"`
+
+  Or, from the tool: « ⚙ Management → Configuration with Emby », with a
+  temporary API key, box « Set the post-processing in Emby ».
+- **Emby on Windows**: `scripts_emby\demande.ps1`. In it, replace
+  `$File = "C:\detecteur\demandes"` with the `demandes` folder of your data
+  (`DONNEES`, seen from Windows). In Emby:
+  - program: `powershell.exe`
+  - arguments: `-NoProfile -ExecutionPolicy Bypass -File "C:\detecteur\demande.ps1" "{path}" "{channelname}" "{channelnumber}"`
+- **Emby on Linux or in Docker**: `scripts_emby/demande.sh`. In it, replace
+  `FILE=…` with the data's `demandes` folder **as Emby sees it** (in Docker,
+  mount this folder into Emby's container too). In Emby:
+  - program: `/path/to/demande.sh`
+  - arguments: `"{path}" "{channelname}" "{channelnumber}"`
+- **Over the network, without a shared folder**: `POST /api/v1/analyser` with
+  a token, created by `docker compose exec detecteur python outil/acces.py jeton emby`
+  (shown only once). JSON body: `{"video": …, "chaine": …, "canal": …}`,
+  header `Authorization: Bearer <token>`. Processing starts right away. Ready
+  to use on Linux: `scripts_emby/analyser.sh` (program `/bin/sh`, arguments
+  `/path/to/analyser.sh "{path}" "{channelname}" "{channelnumber}"`; settings
+  `DETECTEUR_URL` and `DETECTEUR_JETON_FICHIER`, a file that contains the
+  token). Difference with the folder: if the detector is stopped, the request
+  is lost instead of waiting.
+- **Through an Emby plugin or another application** (optional): see the [API](API.md).
+  A token can carry the scope `analyser` (request an analysis) and `lecture`
+  (read recordings, breaks, queue, channels):
+  `python outil/acces.py jeton plugin --portee analyser,lecture`. No scope
+  allows validating, installing or deleting. `acces.py jetons` lists them,
+  `acces.py retirer <name>` removes one.
+
+The same video requested twice (for example by the post-processing **and** by a
+plugin) is processed only once: the second request is ignored if the first is
+waiting, running or succeeded less than 10 minutes ago.
+
+### Paths
+
+Emby and the detector don't always see the video in the same place. Examples
+for `CHEMINS`:
+
+- Emby on Windows, recordings on `E:\`:
+  `CHEMINS=[["E:\\","/enregistrements/"],["F:\\","/bibliotheque/"]]`
+- Emby in Docker, recordings mounted on `/recordings`:
+  `CHEMINS=[["/recordings/","/enregistrements/"]]`
+
+**Libraries.** The export offers Emby's libraries ([Ad-free export](#ad-free-export)), with the paths
+Emby gives them: the container must see their folders. Mount each library disk
+and translate it in `CHEMINS`; for example, Emby on Windows with libraries on
+`F:\` and `G:\`: volumes `/mnt/f:/bibliotheque` and `/mnt/g:/bibliotheque-g`
+(`docker-compose.yml`), and
+`CHEMINS=[["E:\\","/enregistrements/"],["F:\\","/bibliotheque/"],["G:\\","/bibliotheque-g/"]]`.
+Simplest, if Emby is in Docker: mount the same folders **at the same paths** in
+both containers (nothing to translate). A library the container cannot see is
+shown « introuvable » (not found) and the export to it is refused. For the list
+to be read, also mount Emby's data (`EMBY`, read-only): the `Emby-Server`
+folder on Windows, `/var/lib/emby` for an Emby installed on Linux, `/config` of
+Emby's image.
+
+Check: `docker logs detecteur`, then the log
+`<DONNEES>/journaux/AAAA-MM-JJ_detecteur.txt`. « Fichier vidéo introuvable »
+(video file not found) means a `CHEMINS` setting to fix.
+
+### Channel name
+
+The detector learns **per channel**, from the name Emby gives (« WXYZ-DT »
+becomes « WXYZ »). Keep the same channel names in Emby.
+
+### Emby in Docker too
+
+Complete example: `docker/docker-compose.emby.yml` (official image
+`emby/embyserver`, tried with 4.10.3 and beta 4.11.0.24):
+
+```sh
+docker compose -f docker-compose.emby.yml up -d --build
+```
+
+- **Same user on both sides**: Emby's `UID`/`GID` equal to the detector's
+  `PUID`/`PGID`. The detector writes the `.edl` files next to the videos; Emby
+  must be able to read them.
+- **Recording folder**: by default, Emby's image records into
+  `/config/data/livetv/recordings`. In Emby (Live TV → DVR settings), set the
+  recording folder, and the series and movie folders if they appear, to
+  `/enregistrements`. If you keep the default location, mount it in the
+  detector under `/enregistrements` **writable** and set
+  `CHEMINS=[["/config/data/livetv/recordings/","/enregistrements/"]]`. Without
+  one or the other, the log says « Fichier vidéo introuvable ».
+- **Post-processing**: Emby's image has neither bash nor Python, but it has
+  `sh` and `wget` (busybox). Program `/bin/sh`, arguments
+  `/scripts/demande.sh "{path}" "{channelname}" "{channelnumber}"` (through the
+  shared `demandes` folder) or `/scripts/analyser.sh …` (through the API,
+  address `http://detecteur:8765`, the service's name; token in the file
+  `DETECTEUR_JETON_FICHIER`, readable by Emby's user only).
+- **Emby's configuration read-only** in the detector (`/emby/programdata`): it
+  reads the timers (actual padding) and the libraries offered for export there.
+  Its log then goes into `<DONNEES>/journaux`, not into Emby's.
+- **Libraries**: `BIBLIOTHEQUE` is mounted on `/bibliotheque` in both
+  containers. Create Emby's libraries in that folder (`/bibliotheque/Series`,
+  `/bibliotheque/Films`…): the detector sees them at the same path. A library
+  on another disk: the same volume line in both services.
+- **Skip ad**: Emby 4.11 and later read the `.edl` files themselves. Emby 4.10
+  needs the ComSkipper plugin (outside Emby's catalog: put `ComSkipper.dll` in
+  `<Emby config>/plugins`, then restart Emby).
+- An Emby plugin is installed the same way in the container: `.dll` file in
+  `/config/plugins`, then restart.
+
+<!-- page: utilisation/premiers-jours | Using it / First days -->
+
+## First days
+
+1. **Without learning**, the first detections are approximate: the detector
+   starts from general rules (logo, black frames, silences).
+2. Open the page, choose a recording, **correct the breaks** frame by frame
+   (keys `[` and `]` on the first and last frame of a break), then
+   **« ✓ Validate »**.
+3. About 30 minutes after a channel's last validation (at the latest at 5 p.m.),
+   its **profile is recalibrated** in the background; the top of the page shows
+   the planned time, the « Now » button, then the score before and
+   after.
+4. After **3 to 5 validated recordings** per channel, detection improves
+   markedly. Shows and movies that come back get their own profile.
+5. **Marks** (tab « 2. Marks »): a bumper or branding that comes back from one
+   break to the next can be marked. A mark is first a *candidate*; it becomes a
+   marker (boundaries to the frame) once tested and installed, with the Claude
+   assistant ([Claude assistant](#claude-assistant-optional)) or by hand. Most bumpers don't need it: sound
+   fingerprints and known ads are learned on their own from the validations.
+
+### Without validation: default settings
+
+The detector stays usable without ever validating. As long as a channel has
+learned nothing, it applies cautious rules, measured on real recordings, which
+only affect the `.edl` (the tool always shows all the breaks):
+
+- logo delay of 4 s (the logo comes back a few seconds after the show
+  resumes);
+- a break shorter than 120 s in the middle of the show is not put in the
+  `.edl` (marked « suspicious » in the tool);
+- if the program seems to start more than 2 minutes before the time planned by
+  Emby, the first break of the `.edl` runs until the planned time.
+
+As soon as a channel has enough validations, what it learned replaces these
+rules. Usually nothing to set. To change a value, add only the key you want to
+`config.json` (or `reglages-outil.json`):
+
+| Key | Default | Effect |
+|---|---|---|
+| `delai_logo_defaut` | `4.0` | logo delay of a channel without a profile, in seconds (0: none) |
+| `pause_min_defaut` | `120.0` | shorter inner break left out of the `.edl`, channel without learned bounds (0: rule off) |
+
+Only add these keys to change the value: when absent, they follow the default
+values of future versions.
+
+### Reading the page
+
+- **List**: each recording's status is an icon (hover for the word): ○ to
+  validate, ◐ validated to integrate, ✎ changed since integration,
+  ✓ integrated, ⊘ video missing.
+- **Header of a recording**, three lines: the record (channel, frame rate,
+  length, profile, logo, show, status), the confidence of the detector's
+  boundaries and the suspicious breaks, then the known ads.
+- **Confidence of a boundary**: ● sure, ◆ likely, ▲ doubtful (shape and
+  color), based on how often, on your validations, the rule that placed the
+  boundary was exact. « Next to check » (key `U`) goes to the next boundary
+  that is not sure.
+- **Frame strip**: `▶ start` on the first frame of a break, `end ◀` on the
+  last one; the color says who placed the boundary (legend above the strip:
+  detector, your version, mark).
+- **« ? Guide »** opens this guide, for the installed version.
+
+### Interface language
+
+Setting `langue` (`config.json`, `reglages-outil.json`, or `DETECTEUR_LANGUE`
+in Docker):
+
+- `"auto"` (default): the browser's language for the page and this guide;
+  **English** if that language has no translation;
+- a fixed code: `"fr"`, `"en"`.
+
+Languages provided: French, English (this guide too: `GUIDE.md`,
+`GUIDE.en.md`). The page's translations are in the code's `langues/` folder
+(`fr.json`, `en.json`); a language is added with one more file. After changing
+the setting, restart the tool. Server messages shown by the page follow the
+tool's language. The log (post-processing, detection, copies, recalibration) is
+written in the language of the setting; with `"auto"`, in the system's
+language, otherwise in English. File, show, channel, marker and profile names
+stay as they are. Still in French: the command-line tools (`acces.py`…) and
+their help.
+
+<!-- page: utilisation/export | Using it / Ad-free export -->
+
+## Ad-free export
+
+Button « ⇩ Export »: conversion to H.264 (MP4 or MKV), cuts **exact to the
+frame**, all audio tracks with their language, closed captions kept. The file
+is then **compared frame by frame** with the original: if it differs, or if
+the check itself fails, it is set aside « à vérifier » (to check) (button
+« 👁 Look », then « 📂 Move to the library »
+if it is good); it is never deleted. Allow a few minutes for 30
+minutes of video.
+
+**The original, after a verified export** (button « 🗑 »): on Windows, it goes
+to the Windows Recycle Bin (empty `corbeille` setting); elsewhere, or with
+`corbeille` set, into a « to delete » folder (`<ENREGISTREMENTS>/_a_effacer`),
+emptied after `corbeille_jours` days (7; 0: never). For a movie, its whole
+folder goes (poster included); for a series, your choice of « this episode »
+(emptied season and series folders included) or « the whole series ». The
+ad-free copy made by the automatic cut goes with the original; another video
+of the folder is never taken, nor is the export.
+
+**Destination.** The panel offers **Emby's libraries** (read from its
+configuration: name, type, folders), then the path Emby gave the recording:
+`<Series (year)>/Season N/<episode>.mp4` or `<Movie (year)>/<movie>.mp4`. By
+default: a library of the right type (series or movies) that already has the
+show's folder. Without access to Emby's configuration (container without the
+`/emby` volume), the `bibliotheques` key of `config.json`
+(`[{"nom": "Series", "type": "series", "dossiers": ["/media/series"]}]`) or,
+failing that, `bibliotheque` alone. Recording folders are never offered.
+Before starting, the tool checks the disk, the right to write and the free
+space; a missing folder is created if it follows Emby's path (new series, new
+season, new movie), otherwise only after confirmation (typo?). After a
+verified export, the files that come with the video are **copied**, never
+overwriting those already in the library: the episode's `.nfo` and thumbnail,
+the series' `tvshow.nfo` and posters and the season's, the movie's posters.
+Never: `.edl` and `.srt` (their times no longer hold once the ads are
+removed).
+
+**Encoding profiles** (button « ⚙ ffmpeg profiles » of the export panel): `x264`
+(processor, everywhere), `nvenc` (NVIDIA card), `qsv` (Intel Quick Sync) and
+`vaapi` (Linux, AMD or Intel card; tried outside containers). By default,
+« auto » takes NVENC if it starts, otherwise x264. A profile only sets the
+video encoder and its options; cutting, deinterlacing and sound stay fixed (a
+filter like `-vf fps=…` is refused, it would drop frames). You can change a
+profile or create one: it is saved in `config.json` only after a **successful
+test** (30 s exported then checked frame by frame, audio tracks and captions
+included). If a profile's encoder no longer starts (driver, container without
+a card), or if the conversion produces no frame for 10 minutes (frozen
+encoder), the export starts over once with x264 and says so.
+
+### Using the graphics card (optional)
+
+The graphics card is only used for **exports and the automatic cut**: it makes
+the conversion faster and relieves the processor. Analyzing recordings does
+not need it. Without a card, everything works with x264.
+
+The detector configures nothing itself: in a container (Docker, LXC/LXD),
+**it is up to you to give the card to the container**. The detector then uses
+it if the encoder starts.
+
+What is needed, depending on the card (adapt it to your system, see the
+documentation of Docker, LXD or your card):
+- **NVIDIA**: the NVIDIA driver and the *NVIDIA Container Toolkit* on the host,
+  then the card reserved for the container (example in a comment in
+  `docker-compose.yml`). Profile `nvenc`.
+- **AMD or Intel, on Linux**: the `/dev/dri` device given to the container,
+  with the right to use it (`render` or `video` group); with Docker, the image
+  built with `VAAPI=1` in `.env` (VA-API drivers). Profile `vaapi`.
+- **Docker on Windows (WSL2)**: an NVIDIA card can in principle be used; an
+  Intel or AMD card, in practice not (WSL2 does not provide `/dev/dri`).
+
+**What was tried**: NVENC and QSV outside containers (Windows), VA-API in an
+LXD container (Linux, integrated AMD card). **Not tried**: the card in a Docker
+container, NVIDIA in a container, Intel in a container.
+
+**Check that it works** (in all cases): export panel, « ⚙ ffmpeg profiles »,
+choose your card's profile, « Test (30 s) ». If the encoder « ne
+démarre pas » (does not start), the container does not see the card or a
+driver is missing. If the test succeeds, save this profile as the default
+profile (and in `coupe_profil` for the automatic cut). « auto » only takes
+NVENC on its own; for VA-API or QSV, you must choose the profile.
+
+## Automatic cut
+
+Optional, `coupe_auto` setting in `config.json`: after a
+recording is analyzed, a new video is made right away, without waiting for
+the validation: an ad-free copy, or a chaptered copy. One choice at a time.
+- `"non"` (default): nothing.
+- `"a_cote"`: `<name> - sans pub.mp4` next to the original (suffix:
+  `coupe_suffixe`). The original, its `.edl` and the validation stay usable.
+- `"remplacer"`: the copy takes the original's place (`<name>.mp4`); the
+  original, its `.edl` and its `.VPrj` go to the Recycle Bin (or to the « to
+  delete » folder). The recording can then no longer be validated in the tool,
+  unless the original is recovered.
+- `"chapitre"`: nothing is cut. `<name>.mkv` next to the original: the same
+  video, copied without re-encoding (a few minutes for an hour, mostly to read
+  the time of each frame), with a chapter at the start of each segment of the
+  show (see below).
+
+Only the breaks of the `.edl` are cut: the sure breaks, trimmed a few seconds
+inward when a boundary is doubtful (better keep a little ad than cut the
+show). If the recording has already been validated, its validated cuts are
+used. The copy is checked frame by frame; if it fails, it is left « à
+vérifier » (to check) and the original is not touched. Encoding profile:
+`coupe_profil`, otherwise the export's.
+
+### Ad-free copy and validation
+
+With `"a_cote"`, the copy follows the `.edl` of
+the moment, which is cautious. When you later validate different cuts,
+« ✓ Validate » asks what to do with the copy: « Redo »
+(new copy with the validated breaks, checked, then the old one goes to the Recycle Bin),
+« Delete » (the validated `.edl` is enough to skip ads in Emby) or
+« Keep ». The last choice is remembered. If the old copy is open
+(playing in Emby), the new one waits up to 30 minutes, then stays aside,
+named `.a-remplacer.mp4`, in `_export_outil`.
+
+### Chaptered copy
+
+With `"chapitre"`: to watch the recording in Emby and skip
+the ads yourself. The chapters are named « Margin » (before the show), then
+« Segment 1 », « Segment 2 »… Each one starts at the end of a break, to the
+frame; the ad is at the end of the chapter before it. When an ad starts,
+« next chapter » takes you to the start of the next segment, never into an
+ad: one press is enough. Careful: during the show, the same button skips the
+rest of the current segment.
+- In Emby, the episode has two versions: the original and the `.mkv` copy.
+  They have the same name: the `.edl` applies to both. With ComSkipper (or
+  Emby 4.11), the ad is also skipped on its own; if the skip is late, the next
+  chapter catches up.
+- The copy follows the `.edl` of the moment. At validation, if the validated
+  breaks differ, « ✓ Validate » asks what to do with it: « Redo » (in the
+  background, a few minutes; it replaces the old one in one step),
+  « Delete » (Recycle Bin; the validated `.edl` is enough to skip ads in
+  Emby) or « Keep » (its chapters stay those from before the validation). The
+  last choice is remembered, separately from the ad-free copy's. If the old
+  copy is open (playing in Emby), the new one waits up to 30 minutes;
+  otherwise the old one is kept, and validating again later is enough.
+  If you plan to export and then delete the original, « Delete » (or
+  « Keep ») avoids making a copy for nothing.
+- Each chapter is checked in the copy, frame by frame; a misplaced copy is
+  not kept.
+- It takes as much space as the original. It goes with the original when you
+  send it to the Recycle Bin after the export; it is never copied to the
+  library.
+
+<!-- page: utilisation/assistant | Using it / Claude assistant -->
+
+## Claude assistant (optional)
+
+**The tool works entirely without it.** Detection, validation, learning
+(profiles, show templates, fixed-length bumpers, bumpers' sound fingerprints,
+known ads), export and automatic cut don't use it.
+
+It can be useful in a few cases, from the « ✦ Claude » button. It answers in
+the [interface language](#interface-language).
+
+| Task | When to use it | Without it |
+|---|---|---|
+| **Test the candidates** | You marked a bumper or branding that learning does not find on its own (especially those whose sound changes, recognizable only by the picture). It turns it into a marker, checks that no channel gets worse, then asks for your approval before installing it. | The mark stays a candidate with no effect; or, by hand: `measure.py` on the clip, `outils/repere.py`, `outils/cv.py`, copy into `reperes/`. |
+| Explain the validation | Understand why the detector got a recording wrong. | The breaks table already shows the differences. |
+| Examine an export « à vérifier » | Find out if it is a false alarm. | « 👁 Look » shows the joins. |
+| Free questions | About the project's scores, rules, markers. | — |
+
+**To turn it on**, a connection to Claude is needed:
+- **Your machine, your use**: your Claude subscription is enough. With Claude
+  Code signed in for the user who runs the tool, or a `claude setup-token`
+  token in the `CLAUDE_CODE_OAUTH_TOKEN` variable.
+- **Installation used by others** (distributed Docker image…): an Anthropic
+  **API key**, variable `ANTHROPIC_API_KEY`. One person's subscription must
+  not serve others.
+- **Docker**: in `.env`, `ASSISTANT=1` (image built with the SDK),
+  `ASSISTANT_ACTIF=oui` and `ANTHROPIC_API_KEY=…`; make `.env` readable by you
+  alone. (The assistant has not yet been tried in a container.)
+- **Direct installation**: `pip install claude-agent-sdk`, and
+  `"assistant": true` in `config.json`.
+
+**Cost and security**: each task counts against the subscription, or is billed
+to the key (order of magnitude: a few tens of cents for a question, more for
+« Test the candidates »). Set a spending limit in Anthropic's console. The
+assistant reads the detector's files, never touches the videos, and asks for
+your approval before any change; but anyone who signs in to the tool can start
+it.
+
+<!-- page: reference/depannage | Reference / Troubleshooting -->
+
+## Troubleshooting
+
+| Symptom | Where to look |
+|---|---|
+| The page does not answer | `docker ps`, `docker logs detecteur`; on WSL, is Debian running (`wsl -l -v`)? |
+| « Aucun mot de passe défini » (no password set) | `MOT_DE_PASSE_FICHIER` on the first start, or `outil/acces.py definir` |
+| No analysis after a recording | `<DONNEES>/demandes/` (request waiting? in `echecs/`?), the day's log |
+| « Fichier vidéo introuvable » (video file not found) | `CHEMINS` ([Paths](#paths)) |
+| Frames unavailable in the page | recording damaged or moved; the log gives the cause |
+| Export « à vérifier » (to check) | « 👁 Look »: the joins in red show where |
+| The page shows names like `liste.compte` instead of text | the tool was not restarted after an update: restart it (service, scheduled task or container) |
+| The page is not in the right language | `langue` setting ([Interface language](#interface-language)), then restart the tool |
+
+The day's log, `AAAA-MM-JJ_detecteur.txt` (YYYY-MM-DD): in Emby's log folder
+(direct installation; on Ubuntu `/var/lib/emby/logs`), otherwise in
+`<DONNEES>/journaux`. Versions at startup (Docker): the first line of
+`docker logs detecteur`.
+
+<!-- page: reference/securite | Reference / Security -->
+
+## Security
+
+- The page requires a password as soon as it is open to the network; it
+  **refuses to start** without a password set.
+- It does **not do HTTPS** by itself: before opening the port to the network
+  (`PUBLIER=0.0.0.0`), put an HTTPS proxy in front (Caddy, nginx, Traefik), or
+  provide a certificate (`DETECTEUR_TLS_CERTIFICAT`, `DETECTEUR_TLS_CLE`).
+  **Never expose it to the Internet without an HTTPS proxy.**
+- A single account, without access levels: whoever signs in can do everything,
+  including putting originals « to delete ».
+
+<!-- page: reference/entretien | Reference / Backup and update -->
+
+## Backup, update, uninstalling
+
+Installation without Docker ([Ubuntu](#ubuntu-without-docker), [Windows](#windows-without-docker)): update and uninstall with the script,
+see those pages. What follows applies to Docker.
+
+- **Backup**: the `DONNEES` folder contains everything that was learned
+  (validations, profiles, markers, password). Copy it with the container
+  stopped (`docker compose stop`).
+- **Update**: replace the code with the new archive (keep `.env` and
+  `DONNEES`), then `docker compose up -d --build`. The build refuses an FFmpeg
+  version from a series other than the one that was checked; see
+  `outils/comparer_mesures.py` to compare measurements before forcing it.
+- **Uninstalling**: `docker compose down`, then delete the image
+  (`docker rmi detecteur:local`) and, if wanted, `DONNEES`. Remove the
+  post-processing program in Emby. The `.edl` files next to the videos stay.
+
+<!-- page: reference/licences | Reference / Licenses -->
+
+## Licenses
+
+The detector is in the **public domain** (*Unlicense*, file `LICENSE`):
+anyone may use, copy, modify and redistribute it, without conditions and
+without warranty. The software in the Docker image keeps its own license: see
+`LICENCES-TIERS.md`. **Never share** the `reperes`, `mesures`, `verites` or
+`pubs` folders: they contain excerpts and measurements of the broadcasters'
+programs.

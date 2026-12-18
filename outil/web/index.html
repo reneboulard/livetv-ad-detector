@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-t="app.titre">Validation des pauses</title>
+<link rel="stylesheet" href="style.css?v=25">
+<link rel="stylesheet" href="claude.css?v=2">
+<!-- Textes dans la langue choisie (réglage « langue »), puis leur application (data-t…) -->
+<script src="/langue.js"></script>
+<script src="i18n.js?v=1"></script>
+</head>
+<body>
+<header>
+  <button id="btn-liste" class="ghost" data-t="entete.liste" data-t-title="entete.liste.titre" title="Liste des enregistrements">☰ Enregistrements</button>
+  <button id="btn-gestion" class="ghost" data-t="entete.gestion" data-t-title="entete.gestion.titre" title="Enregistrements validés, profils, repères, ménage">⚙ Gestion</button>
+  <a id="btn-guide" class="ghost bouton-lien" href="/guide" target="_blank" rel="noopener"
+     data-t="entete.guide" data-t-title="entete.guide.titre" title="Guide d'installation et d'utilisation de cette version">? Guide</a>
+  <button id="btn-claude" class="ghost" data-t-title="entete.claude.titre" title="Claude : questions, tâches"><span data-t="entete.claude">✦ Claude</span> <span id="claude-pastille" hidden></span></button>
+  <h1 id="titre" data-t="app.titre">Validation des pauses</h1>
+  <span id="info" class="muted"></span>
+  <button id="deconnexion" class="ghost" data-t="entete.deconnexion" hidden>⏻ Déconnexion</button>
+  <span id="recalcul" class="petit" hidden></span>
+  <span id="auto-marques" class="ok" data-t="entete.auto_marques" hidden>✓ Chaque marque est enregistrée dès qu'elle est terminée</span>
+  <span id="edition" hidden>
+    <span id="sale" class="ko"></span>
+    <button id="annuler" data-t="bouton.annuler" title="Ctrl+Z">↶ Annuler</button>
+    <button id="enregistrer" data-t="bouton.enregistrer" data-t-title="bouton.enregistrer.titre" title="Ctrl+S : écrit le .VPrj sans intégrer">💾 Enregistrer</button>
+    <button id="valider" class="principal" data-t="bouton.valider" data-t-title="bouton.valider.titre" title="Enregistre, puis intègre la validation ; le profil de la chaîne est recalculé plus tard">✓ Valider</button>
+    <button id="exporter" data-t="bouton.exporter" data-t-title="bouton.exporter.titre" title="Exporte la vidéo sans les pubs, puis vérifie le résultat image par image">⇩ Exporter</button>
+    <button id="reparer" class="ghost" data-t="bouton.reparer" data-t-title="bouton.reparer.titre" title="Diagnostic du flux vidéo et, si l'enregistrement est abîmé, réparation avec VideoReDo QSF puis nouvelle analyse">🔧 Réparer</button>
+  </span>
+</header>
+
+<main>
+  <!-- Liste des enregistrements -->
+  <section id="vue-liste">
+    <div class="barre">
+      <input id="filtre" type="search" data-t-ph="liste.filtre" placeholder="Filtrer (nom, chaîne, émission)">
+      <select id="filtre-etat">
+        <option value="" data-t="liste.tous_etats">Tous les états</option>
+        <option value="à valider" data-t="etat.a_valider">à valider</option>
+        <option value="validé, à intégrer" data-t="etat.a_integrer">validé, à intégrer</option>
+        <option value="modifié depuis l'intégration" data-t="etat.modifie">modifié depuis l'intégration</option>
+        <option value="intégré" data-t="etat.integre">intégré</option>
+        <option value="vidéo absente" data-t="etat.absente">vidéo absente</option>
+      </select>
+      <span id="compte" class="muted"></span>
+    </div>
+    <table id="table-liste">
+      <thead><tr><th data-t="liste.col.date">Enregistré</th><th data-t="liste.col.chaine">Chaîne</th>
+        <th data-t="liste.col.nom">Enregistrement</th><th data-t="liste.col.etat">État</th><th data-t="liste.col.video">Vidéo</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </section>
+
+  <!-- Gestion : enregistrements validés, profils, repères, ménage -->
+  <section id="vue-gestion" hidden>
+    <div id="message-gestion" hidden></div>
+    <p class="muted petit"><span data-t="gestion.intro">Retirer un enregistrement validé ou désactiver un repère ne supprime rien : les fichiers sont mis de côté et peuvent être remis. Après un changement, le profil de la chaîne est recalculé en arrière-plan ; le score avant et après s'affiche en haut de la page.</span>
+      (<code>verites\retirees\</code>, <code>reperes\desactives\</code>)</p>
+    <div class="carte" id="gestion-emby"></div>
+    <div id="gestion-chaines"></div>
+    <div class="carte">
+      <h2 data-t="gestion.menage.titre">🧹 Ménage</h2>
+      <p class="muted petit" data-t="gestion.menage.intro">Mesures d'enregistrements jamais validés dont la vidéo a été effacée : elles ne servent plus. Les mesures des enregistrements validés (actifs ou retirés) sont toujours conservées.</p>
+      <div id="gestion-menage"></div>
+    </div>
+  </section>
+
+  <!-- Un enregistrement -->
+  <section id="vue-enreg" hidden>
+    <div class="onglets">
+      <button data-mode="pauses" class="actif" data-t="enreg.onglet.pauses">1. Pauses</button>
+      <button data-mode="marques" data-t="enreg.onglet.marques">2. Marques</button>
+      <span class="muted petit" data-t="enreg.onglet.aide">Touche M pour passer de l'un à l'autre</span>
+    </div>
+    <div id="message" hidden></div>
+    <div id="panneau-export" class="carte" hidden></div>
+    <div class="carte">
+      <canvas id="ligne" height="130"></canvas>
+      <div class="legende">
+        <span><i class="pastille det"></i><span data-t="legende.detecteur">Pauses du détecteur</span></span>
+        <span><i class="pastille val"></i><span data-t="legende.votre_version">Votre version</span></span>
+        <span><i class="pastille logo"></i><span data-t="legende.logo">Présence du logo</span></span>
+        <span><i class="pastille noir"></i><span data-t="legende.noirs">Noirs</span></span>
+        <span><i class="pastille marque"></i><span data-t="legende.marques">Marques</span></span>
+        <span data-t-title="legende.pubs.titre" title="Passages dont le son a déjà été entendu dans une pause validée des 30 derniers jours, toutes chaînes. Sert à repérer une pause en trop (rien de reconnu) ou manquée (reconnu hors pause), pas à caler une limite."><i class="pastille pub"></i><span data-t="legende.pubs">Pubs déjà entendues</span></span>
+        <span data-t-title="legende.conf.titre" title="D'après l'exactitude mesurée, sur vos enregistrements validés, de la règle qui a posé chaque limite. Survoler une pastille pour le détail."><span data-t="legende.conf">Limites du détecteur :</span>
+          <span class="conf sure">●</span> <span data-t="conf.sure">sûre</span>
+          <span class="conf probable">◆</span> <span data-t="conf.probable">probable</span>
+          <span class="conf douteuse">▲</span> <span data-t="conf.douteuse">douteuse</span></span>
+        <span class="muted" data-t="legende.aide">Cliquer sur la ligne pour s'y rendre ; près d'une limite, l'outil s'y aligne.</span>
+      </div>
+    </div>
+
+    <div class="carte">
+      <div class="entete-bande">
+        <strong id="position"></strong>
+        <span id="etat-bande" class="muted"></span>
+        <span class="legende-bande petit">
+          <b class="d">■</b> <span data-t="bande.detecteur">détecteur</span>
+          <b class="v">■</b> <span data-t="bande.votre_version">votre version</span>
+          <b class="m">■</b> <span data-t="bande.marque">marque</span>
+        </span>
+        <label class="muted"><span data-t="bande.nb_images">Images</span>
+          <select id="nb-images"><option>7</option><option selected>9</option><option>11</option><option>15</option></select>
+        </label>
+      </div>
+      <div id="bande"></div>
+      <div class="nav">
+        <button data-pas="-10s" data-t-title="nav.page_prec" title="Page préc.">◀ 10 s</button>
+        <button data-pas="-3s" title="Ctrl + ←">◀ 3 s</button>
+        <button data-pas="-1s" data-t-title="nav.maj_gauche" title="Maj + ←">◀ 1 s</button>
+        <button data-pas="-b" title="Alt + ←" class="demi">◀ 8 images</button>
+        <button data-pas="-1i" title="←" data-t="nav.une_image_prec">◀ 1 image</button>
+        <button data-pas="+1i" title="→" data-t="nav.une_image_suiv">1 image ▶</button>
+        <button data-pas="+b" title="Alt + →" class="demi">8 images ▶</button>
+        <button data-pas="+1s" data-t-title="nav.maj_droite" title="Maj + →">1 s ▶</button>
+        <button data-pas="+3s" title="Ctrl + →">3 s ▶</button>
+        <button data-pas="+10s" data-t-title="nav.page_suiv" title="Page suiv.">10 s ▶</button>
+        <span class="sep"></span>
+        <button id="prec" title="P" data-t="nav.limite_prec">⏮ Limite préc.</button>
+        <button id="suiv" title="N" data-t="nav.limite_suiv">Limite suiv. ⏭</button>
+        <button id="desaccord" title="D" data-t="nav.desaccord">Désaccord suiv. ⚠</button>
+        <button id="averifier" data-t="nav.averifier" data-t-title="nav.averifier.titre" title="U : limite du détecteur suivante qui n'est pas « sûre »">À vérifier suiv. ●</button>
+      </div>
+      <div id="decision"></div>
+    </div>
+
+    <div class="deux">
+      <div>
+        <div class="carte" id="carte-pauses">
+          <h2><span data-t="pauses.titre">Pauses</span> <span class="muted petit" data-t="pauses.aide">(cliquer sur un temps pour s'y rendre)</span></h2>
+          <table id="table-pauses">
+            <thead><tr><th>#</th><th data-t="pauses.col.debut">Début</th><th data-t="pauses.col.detecteur">Détecteur</th>
+              <th data-t="pauses.col.fin">Fin</th><th data-t="pauses.col.detecteur">Détecteur</th>
+              <th data-t-title="pauses.col.pub.titre" title="Secondes de la pause déjà entendues comme pub dans les pauses validées des 30 derniers jours">🔊</th></tr></thead>
+            <tbody></tbody>
+          </table>
+          <p class="muted petit" data-t="pauses.note">Début = première image de la pause ; fin = dernière image de la pause (incluses). Écart en images : = 0 identique au détecteur.</p>
+        </div>
+        <div class="carte" id="carte-marques" hidden>
+          <h2 data-t="marques.titre">Marques</h2>
+          <div id="liste-marques" class="muted petit" data-t="marques.aucune">Aucune marque.</div>
+          <p class="muted petit"><span data-t="marques.note">Les clips et logos sont des candidats ; ils deviennent des repères seulement après vérification.</span>
+            (<code>outil\candidats\</code>)</p>
+        </div>
+      </div>
+      <div class="carte">
+        <h2 id="titre-grand" data-t="image.titre">Image</h2>
+        <div id="cadre-grand"><img id="grand" alt=""><div id="rect" hidden></div></div>
+        <p id="legende-grand" class="muted petit" data-t="image.aide">Cliquer sur une image de la bande pour l'agrandir.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- Claude : panneau latéral, ouvert par-dessus n'importe quelle vue -->
+<aside id="panneau-claude" hidden>
+  <div class="pc-entete">
+    <strong data-t="entete.claude">✦ Claude</strong>
+    <span id="pc-etat" class="muted petit"></span>
+    <button id="pc-fermer" class="ghost" data-t-title="claude.fermer.titre" title="Masquer le panneau (la tâche continue)">✕</button>
+  </div>
+  <div class="pc-taches"><span class="muted petit" data-t="claude.taches">Tâches :</span>
+    <button data-tache="candidats" data-t="claude.candidats" data-t-title="claude.candidats.titre" title="Teste les nouvelles marques (bumpers…) comme repères ; n'installe qu'après votre accord">🧪 Tester les candidats</button>
+  </div>
+  <div id="pc-fil"></div>
+  <div id="pc-decisions"></div>
+  <div class="pc-saisie">
+    <textarea id="pc-texte" rows="3" data-t-ph="claude.saisie" placeholder="Votre question à Claude (Ctrl+Entrée pour envoyer)"></textarea>
+    <div class="pc-boutons">
+      <button id="pc-envoyer" class="principal" data-t="claude.envoyer">➤ Envoyer</button>
+      <button id="pc-arreter" data-t="claude.arreter" data-t-title="claude.arreter.titre" title="Interrompt Claude immédiatement">■ Arrêter</button>
+      <button id="pc-terminer" data-t="claude.terminer" data-t-title="claude.terminer.titre" title="Termine la conversation">Terminer</button>
+      <span class="muted petit pc-aide" data-t="claude.aide">Lire : libre · modifier le projet : votre accord · vidéos : interdit</span>
+    </div>
+  </div>
+</aside>
+<script src="app.js?v=41"></script>
+<script src="claude.js?v=7"></script>
+</body>
+</html>

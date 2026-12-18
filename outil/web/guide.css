@@ -1,0 +1,40 @@
+/* Guide et API de la version installée (/guide, /guide/api) */
+:root {
+  --fond: #ffffff; --texte: #1d1f23; --doux: #5f6670; --trait: #dde1e6;
+  --code: #f3f5f7; --lien: #1b5fc1;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --fond: #16181c; --texte: #e4e6ea; --doux: #9aa1ab; --trait: #30343b;
+          --code: #22262c; --lien: #7fb0ff; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--fond); color: var(--texte);
+       font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+nav { position: sticky; top: 0; background: var(--fond); border-bottom: 1px solid var(--trait);
+      padding: 10px 16px; font-size: 14px; }
+nav .version { color: var(--doux); float: right; }
+.avis { border: 1px solid #ba7517; border-radius: 6px; padding: 8px 12px; }
+main { max-width: 860px; margin: 0 auto; padding: 8px 16px 64px; }
+a { color: var(--lien); }
+h1, h2, h3, h4 { line-height: 1.25; margin: 1.6em 0 .5em; scroll-margin-top: 56px; }
+h2 { border-bottom: 1px solid var(--trait); padding-bottom: .2em; }
+code { background: var(--code); padding: .1em .3em; border-radius: 4px; font-size: .92em; }
+pre { background: var(--code); padding: 12px; border-radius: 6px; overflow-x: auto; }
+pre code { padding: 0; background: none; }
+table { border-collapse: collapse; margin: 1em 0; display: block; overflow-x: auto; }
+th, td { border: 1px solid var(--trait); padding: 6px 10px; text-align: left; vertical-align: top; }
+blockquote { margin: 1em 0; padding: 0 1em; border-left: 3px solid var(--trait); color: var(--doux); }
+
+/* Guide en onglets (2026-12-18) */
+header.guide { max-width: 860px; margin: 0 auto; padding: 8px 16px 0; }
+.titre-guide { font-size: 1.35rem; font-weight: bold; margin: .6em 0 .4em; }
+.onglets, .sous-onglets { display: flex; flex-wrap: wrap; gap: 4px; position: static; border: none; padding: 0; background: none; }
+.onglets { border-bottom: 2px solid var(--trait); }
+.onglets a { padding: 8px 14px; border: 1px solid var(--trait); border-bottom: none; border-radius: 6px 6px 0 0; text-decoration: none; color: var(--texte); background: var(--code); }
+.onglets a[aria-current="page"] { background: var(--fond); color: var(--lien); font-weight: bold; position: relative; top: 2px; border-color: var(--lien); }
+.sous-onglets { margin-top: 10px; }
+.sous-onglets a { padding: 4px 12px; border: 1px solid var(--trait); border-radius: 14px; text-decoration: none; color: var(--doux); font-size: .92em; }
+.sous-onglets a[aria-current="page"] { border-color: var(--lien); color: var(--lien); font-weight: bold; }
+.onglets a:hover, .sous-onglets a:hover { color: var(--lien); }
+nav.suite { position: static; display: flex; justify-content: space-between; gap: 16px; margin-top: 3em; padding: 12px 0 0; border-bottom: none; border-top: 1px solid var(--trait); font-size: 15px; }
+nav.suite .suivant { margin-left: auto; text-align: right; }

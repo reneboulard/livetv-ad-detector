@@ -1,0 +1,63 @@
+# Détecteur de publicités. Copier .env.exemple en .env, le remplir, puis :
+#     docker compose up -d --build
+# L'outil est alors sur http://localhost:8765 (PORT, PUBLIER pour le changer).
+name: detecteur
+
+services:
+  detecteur:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      args:
+        ASSISTANT: "${ASSISTANT:-0}"     # 1 : ajoute l'assistant Claude (clé API requise)
+        VAAPI: "${VAAPI:-0}"             # 1 : pilotes VA-API (export par carte AMD ou Intel, Linux)
+    image: detecteur:local
+    container_name: detecteur
+    restart: unless-stopped
+    # Les fichiers écrits à côté des vidéos (.edl, .VPrj) appartiennent à cet utilisateur
+    user: "${PUID:-1000}:${PGID:-1000}"
+    # Export par la carte graphique (profils « vaapi » ou « nvenc », à choisir et essayer
+    # dans l'outil). PAS ESSAYÉ en conteneur. Décommenter selon la carte :
+    # - AMD ou Intel sous Linux (avec VAAPI=1) ; l'utilisateur PUID doit pouvoir ouvrir
+    #   /dev/dri/renderD128 (groupe « render » de l'hôte : son numéro dans group_add) :
+    # devices:
+    #   - /dev/dri:/dev/dri
+    # group_add:
+    #   - "${RENDER_GID:-109}"
+    # - NVIDIA (NVIDIA Container Toolkit installé sur l'hôte), et ajouter
+    #   NVIDIA_DRIVER_CAPABILITIES: "compute,video,utility" sous environment :
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: [gpu, video]
+    ports:
+      # 127.0.0.1 : seulement cet ordinateur. PUBLIER=0.0.0.0 ouvre le réseau (HTTPS conseillé).
+      - "${PUBLIER:-127.0.0.1}:${PORT:-8765}:8765"
+    environment:
+      TZ: "${TZ:-America/Toronto}"
+      # Chemins vus par Emby -> chemins vus d'ici. Exemple Windows :
+      #   [["E:\\","/enregistrements/"],["F:\\","/bibliotheque/"]]
+      DETECTEUR_CHEMINS: "${CHEMINS:-[]}"
+      DETECTEUR_UTILISATEUR: "${UTILISATEUR:-admin}"
+      # Premier démarrage seulement ; préférer le fichier secret ci-dessous
+      DETECTEUR_MOT_DE_PASSE: "${MOT_DE_PASSE:-}"
+      DETECTEUR_MOT_DE_PASSE_FICHIER: "${MOT_DE_PASSE_FICHIER:-}"
+      DETECTEUR_ASSISTANT: "${ASSISTANT_ACTIF:-non}"
+      ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
+    volumes:
+      - "${DONNEES:-./donnees}:/donnees"
+      - "${ENREGISTREMENTS:?indiquer ENREGISTREMENTS dans .env}:/enregistrements"
+      - "${BIBLIOTHEQUE:?indiquer BIBLIOTHEQUE dans .env}:/bibliotheque"
+      # Autres bibliothèques d'Emby sur un autre disque : un volume chacune, et une
+      # ligne de CHEMINS pour chacune (GUIDE.md, 4.2). Exemple, G:\ sous Windows :
+      #   - /mnt/g:/bibliotheque-g        et CHEMINS=[…,["G:\\","/bibliotheque-g/"]]
+      # Une bibliothèque d'Emby que le conteneur ne voit pas est montrée
+      # « introuvable » à l'export, et refusée.
+      # Données d'Emby, lecture seule, facultatif : minuteries (marges réelles)
+      # et liste des bibliothèques proposées à l'export. Le dossier tel quel :
+      #   EMBY=C:/Users/<vous>/AppData/Roaming/Emby-Server   (Emby sous Windows)
+      #   EMBY=/var/lib/emby                                  (Emby installé sous Linux)
+      - "${EMBY:-./donnees/vide}:/emby:ro"
