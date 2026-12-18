@@ -116,11 +116,10 @@ few minutes (graphics card or fast processor) to half an hour.
 ## Where to get the versions
 
 The versions are published on GitHub, with no account and no invitation:
-[the most recent one](https://github.com/reneboulard/emby-ad-detector/releases/latest), with the earlier ones listed on the same page.
+[the most recent one](https://github.com/reneboulard/livetv-ad-detector/releases/latest), with the earlier ones listed on the same page.
 Each version has the code archive `detecteur-<version>.tar.gz`, `SHA256SUMS`,
 its signature `SHA256SUMS.sig` and the public key `signataires`: download all
-four into the same folder. The testers' site (by invitation) offers the same
-files, signed with the same key.
+four into the same folder.
 
 The fingerprint of the key in `signataires` must be this one: it is what
 proves that the files really come from the author.
@@ -128,8 +127,6 @@ proves that the files really come from the author.
 ```sh
 cut -d" " -f3- signataires | ssh-keygen -lf -    # SHA256:rhgwt8UI4Xj83+UG369HpQ9W3UObdE/GkSspKmiuu3A
 ```
-
-<!-- bloc: versions -->
 
 ## Check and unpack the archive
 
@@ -151,8 +148,7 @@ tar -xzf detecteur-<version>.tar.gz          # Linux, WSL, and Windows 10 or lat
 ```
 
 `<version>` is the part of the downloaded file's name (for example
-`detecteur-1111a56.tar.gz`); on the testers' site, the download page shows
-the exact command under the link. Without retyping anything, from the download folder, these lines
+`detecteur-1111a56.tar.gz`). Without retyping anything, from the download folder, these lines
 take the most recent detector archive (the Docker image is left out), show its
 name and extract it:
 
@@ -1265,3 +1261,7 @@ without warranty. The software in the Docker image keeps its own license: see
 `LICENCES-TIERS.md`. **Never share** the `reperes`, `mesures`, `verites` or
 `pubs` folders: they contain excerpts and measurements of the broadcasters'
 programs.
+
+This project is independent: it is not affiliated with, sponsored or endorsed
+by Emby LLC. Emby is a trademark of its owner; the name is used only to say
+which media server the detector works with.

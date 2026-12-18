@@ -111,11 +111,10 @@ quelques minutes (carte graphique ou processeur rapide) à une demi-heure.
 ## Où trouver les versions
 
 Les versions sont publiées sur GitHub, sans compte ni invitation :
-[la plus récente](https://github.com/reneboulard/emby-ad-detector/releases/latest), et la liste des précédentes sur la même page.
+[la plus récente](https://github.com/reneboulard/livetv-ad-detector/releases/latest), et la liste des précédentes sur la même page.
 Chaque version y a l'archive du code `detecteur-<version>.tar.gz`,
 `SHA256SUMS`, sa signature `SHA256SUMS.sig` et la clé publique `signataires` :
-téléchargez les quatre dans un même dossier. Le site des testeurs (sur
-invitation) propose les mêmes fichiers, signés par la même clé.
+téléchargez les quatre dans un même dossier.
 
 L'empreinte de la clé de `signataires` doit être celle-ci : c'est elle qui
 prouve que les fichiers viennent bien de l'auteur.
@@ -123,8 +122,6 @@ prouve que les fichiers viennent bien de l'auteur.
 ```sh
 cut -d" " -f3- signataires | ssh-keygen -lf -    # SHA256:rhgwt8UI4Xj83+UG369HpQ9W3UObdE/GkSspKmiuu3A
 ```
-
-<!-- bloc: versions -->
 
 ## Vérifier et décompresser l'archive
 
@@ -146,8 +143,7 @@ tar -xzf detecteur-<version>.tar.gz          # Linux, WSL, et Windows 10 ou plus
 ```
 
 `<version>` est la partie du nom du fichier téléchargé (par exemple
-`detecteur-1111a56.tar.gz`) ; sur le site des testeurs, la page de
-téléchargement affiche la commande exacte sous le lien. Sans rien retaper, depuis le dossier du téléchargement,
+`detecteur-1111a56.tar.gz`). Sans rien retaper, depuis le dossier du téléchargement,
 ces lignes prennent l'archive du détecteur la plus récente (l'image Docker
 est écartée), affichent son nom et la décompressent :
 
@@ -1270,3 +1266,7 @@ sans condition et sans garantie. Les logiciels de l'image Docker gardent leur
 propre licence : voir `LICENCES-TIERS.md`. **Ne jamais partager** les dossiers `reperes`,
 `mesures`, `verites` ou `pubs` : ils contiennent des extraits et des mesures
 d'émissions des diffuseurs.
+
+Ce projet est indépendant : il n'est ni affilié à Emby LLC, ni commandité ou
+approuvé par elle. Emby est une marque de son propriétaire ; le nom ne sert
+qu'à indiquer avec quel serveur multimédia le détecteur fonctionne.

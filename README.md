@@ -1,4 +1,6 @@
-# Emby ad detector · Détecteur de publicités pour Emby
+# LiveTV Ad Detector · Détecteur de pubs pour la télé enregistrée
+
+*Ad break detection for TV recordings, with Emby integration. · Détection des pauses publicitaires des enregistrements de télé, intégrée à Emby.*
 
 **English** — Finds the ad breaks in Emby TV recordings and writes, next to each
 video, an `.edl` file that Emby uses to offer *skip ad*. A web page lets you
@@ -47,3 +49,13 @@ sha256sum -c --ignore-missing SHA256SUMS
 Public domain ([Unlicense](LICENSE)). Third-party components (FFmpeg in the
 Docker image, numpy…): [LICENCES-TIERS.md](LICENCES-TIERS.md).
 Domaine public ([Unlicense](LICENSE)). Composants tiers : [LICENCES-TIERS.md](LICENCES-TIERS.md).
+
+## Emby
+
+This project is independent: it is not affiliated with, sponsored or endorsed by
+Emby LLC. Emby is a trademark of its owner; the name is used only to say which
+media server the detector works with.
+
+Ce projet est indépendant : il n'est ni affilié à Emby LLC, ni commandité ou
+approuvé par elle. Emby est une marque de son propriétaire ; le nom ne sert qu'à
+indiquer avec quel serveur multimédia le détecteur fonctionne.
