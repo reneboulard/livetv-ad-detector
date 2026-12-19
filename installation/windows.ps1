@@ -326,6 +326,7 @@ Faire "dossier $Donnees, droits de modification pour les utilisateurs" {
     $null = & icacls.exe $Donnees /grant '*S-1-5-32-545:(OI)(CI)M' /grant '*S-1-5-18:(OI)(CI)F' /Q
 }
 $Config = Join-Path $Dossier 'config.json'
+$Neuf = -not (Test-Path $Config)        # installation neuve : analyse des enregistrements proposée à la fin
 if (Test-Path $Config) {
     Ok 'config.json existant gardé'
     # -Enregistrements donné, ou clé absente ou vide : mise à jour de cette clé seulement
@@ -495,5 +496,15 @@ Write-Host "   Mise à jour depuis GitHub : powershell -ExecutionPolicy Bypass -
 
 if (-not $Essai) {
     if (-not $SansTache) { Start-Sleep -Seconds 3 }     # le temps que l'outil démarre
-    exit (Bilan)
+    $b = Bilan
+    # Installation neuve réussie : analyse proposée des enregistrements d'Emby
+    # déjà sur le disque (analyser_existants.py ; la question est posée par lui).
+    if ($b -eq 0 -and $Neuf -and [Environment]::UserInteractive -and
+        -not ([Environment]::GetCommandLineArgs() -match '^-NonI')) {
+        Etape 'Enregistrements déjà sur le disque'
+        Push-Location $Dossier
+        & $VPy -W ignore analyser_existants.py
+        Pop-Location
+    }
+    exit $b
 }

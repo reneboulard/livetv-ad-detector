@@ -396,6 +396,8 @@ déjà écrits restent à côté des vidéos.
    `systemctl status detecteur`, `journalctl -u detecteur`.
 10. **Mot de passe** :
     `cd /opt/detecteur && sudo -u emby env HOME=/var/lib/detecteur .venv/bin/python outil/acces.py definir <nom>`.
+11. **Enregistrements déjà sur le disque** (installation neuve, bilan réussi) :
+    analyse proposée, sous l'utilisateur du service ; voir [Analyser les enregistrements déjà sur le disque](#analyser-les-enregistrements-déjà-sur-le-disque).
 
 ### Ubuntu : après l'installation
 
@@ -574,6 +576,8 @@ modifié : videz vous-même son post-traitement. Les `.edl` déjà écrits reste
     réseau connectés par votre session ; utiliser alors des chemins `\\serveur\…`).
     Elle est démarrée tout de suite. À la main : Planificateur de tâches, ou
     `Start-ScheduledTask "Détecteur de publicités - outil web"`.
+11. **Enregistrements déjà sur le disque** (installation neuve, bilan réussi) :
+    analyse proposée ; voir [Analyser les enregistrements déjà sur le disque](#analyser-les-enregistrements-déjà-sur-le-disque).
 
 ### Windows : après l'installation
 
@@ -812,6 +816,9 @@ déjà écrits restent à côté des vidéos.
 7. **Emby** : écrit `<données>/demande.sh` (Emby sous Linux) ou
    `<données>/demande.ps1` (Emby sous Windows, avec WSL), déjà réglés sur le
    dossier `demandes` des données, et affiche les lignes du post-traitement.
+8. **Enregistrements déjà sur le disque** (installation neuve, bilan réussi) :
+   analyse proposée, dans le conteneur (il faut `/emby` monté) ; voir
+   [Analyser les enregistrements déjà sur le disque](#analyser-les-enregistrements-déjà-sur-le-disque).
 
 ### Docker : à la main
 
@@ -1030,6 +1037,58 @@ docker compose -f docker-compose.emby.yml up -d --build
    et installée, avec l'assistant Claude ([Assistant Claude](#assistant-claude-facultatif)) ou à la main. La plupart
    des bumpers n'en ont pas besoin : les empreintes sonores et les pubs déjà
    entendues s'apprennent toutes seules à partir des validations.
+
+### Analyser les enregistrements déjà sur le disque
+
+Sur une installation neuve, rien n'est encore appris, et il faut attendre les
+prochains enregistrements pour avoir de quoi valider. Les enregistrements
+qu'Emby a déjà faits peuvent servir tout de suite : à la fin d'une
+**installation neuve réussie**, le script d'installation propose de les faire
+analyser (seulement si quelqu'un est là pour répondre ; jamais pendant une mise
+à jour).
+
+**Ce qui est proposé** : les enregistrements dont Emby donne encore la chaîne
+(minuterie terminée, chaîne toujours connue d'Emby). Ce sont le nom et le
+numéro qu'Emby passe au post-traitement (`{channelname}`, `{channelnumber}`) :
+l'analyse est ainsi rangée sous la même chaîne que les enregistrements
+suivants, et sert au même profil. Sans chaîne connue, rien n'est proposé. Au
+plus 4 par chaîne, les plus récents, une émission différente d'abord, les
+émissions jeunesse en dernier.
+
+**Laissés de côté** : déjà analysés (ou en attente d'analyse), avec un `.VPrj`
+(projet VideoReDo ou validation), en cours d'enregistrement, moins de 10 min.
+La liste dit combien pour chaque raison.
+
+**Déjà avec un `.edl`** (Comskip ou un autre outil) : proposés à part, avec
+« non » par défaut. Si vous acceptez, l'ancien `.edl` est gardé sous
+`<nom>.edl.avant-detecteur`, puis remplacé par celui du détecteur ; Emby
+utilise le nouveau tout de suite. Pour revenir à l'ancien : renommer
+`<nom>.edl.avant-detecteur` en `<nom>.edl`.
+
+Les analyses passent par la file du post-traitement : une à la fois, à
+priorité basse, en arrière-plan (fermer la fenêtre ne les arrête pas). Compter
+environ 3 à 13 min par heure de vidéo selon le processeur ; un nouvel
+enregistrement d'Emby attend son tour. Chaque enregistrement apparaît ensuite
+dans l'outil : **le profil de sa chaîne s'apprend quand vous le validez**,
+l'analyse seule n'apprend rien.
+
+Pour le faire plus tard (réponse « non » à l'installation, Emby branché après) :
+
+```sh
+# Ubuntu
+cd /opt/detecteur && sudo -u emby env HOME=/var/lib/detecteur .venv/bin/python analyser_existants.py
+# Docker (depuis detecteur/docker)
+docker compose exec detecteur python analyser_existants.py
+```
+
+```powershell
+# Windows
+cd "C:\Program Files\Detecteur"; .\.venv\Scripts\python.exe analyser_existants.py
+```
+
+`--liste` montre ce qui serait proposé sans rien lancer ; `--par-chaine N`
+change le nombre par chaîne. Un enregistrement déjà analysé n'est jamais
+proposé de nouveau.
 
 ### Sans validation : réglages par défaut
 

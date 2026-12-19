@@ -45,6 +45,7 @@ DESINSTALLER=0
 FORCER=0
 MAJ=0
 MAJ_ARGS=
+NEUF=0     # installation neuve (pas de config.json) : analyse des enregistrements proposée à la fin
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -312,6 +313,7 @@ json.dump(c, open(p, "w", encoding="utf-8"), ensure_ascii=False, indent=2)' "$DO
     ok "config.json : « enregistrements » ajouté ($ENREG)"
   fi
 else
+  NEUF=1
   EMBY_CLE=
   [ -d "$EMBY_DATA" ] && EMBY_CLE="\"emby\": \"$EMBY_DATA\","
   ENREG_CLE=
@@ -418,5 +420,13 @@ printf '%s\n' "   Mise à jour depuis GitHub : sudo sh $DOSSIER/installation/ubu
 
 if [ "$ESSAI" = 0 ]; then
   B=0; bilan || B=$?
+  # Installation neuve réussie : analyse proposée des enregistrements d'Emby déjà
+  # sur le disque (analyser_existants.py, sous l'utilisateur du service ; la
+  # question est posée par lui).
+  if [ "$B" = 0 ] && [ "$NEUF" = 1 ] && [ -t 0 ]; then
+    etape "Enregistrements déjà sur le disque"
+    (cd "$DOSSIER" && runuser -u "$UTIL" -- env HOME="$DONNEES" "$DOSSIER/.venv/bin/python" -W ignore \
+      analyser_existants.py) || avis "analyse des enregistrements existants : échec (installation non touchée)"
+  fi
   exit $B
 fi

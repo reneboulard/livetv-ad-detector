@@ -403,6 +403,8 @@ already written stay next to the videos.
    `journalctl -u detecteur`.
 10. **Password**:
     `cd /opt/detecteur && sudo -u emby env HOME=/var/lib/detecteur .venv/bin/python outil/acces.py definir <name>`.
+11. **Recordings already on disk** (new installation, successful check):
+    analysis offered, under the service user; see [Analyze recordings already on disk](#analyze-recordings-already-on-disk).
 
 ### Ubuntu: after installation
 
@@ -579,6 +581,8 @@ its post-processing yourself. The `.edl` files already written stay.
     by your session; use `\\server\…` paths then). It is started right away.
     By hand: Task Scheduler, or
     `Start-ScheduledTask "Détecteur de publicités - outil web"`.
+11. **Recordings already on disk** (new installation, successful check):
+    analysis offered; see [Analyze recordings already on disk](#analyze-recordings-already-on-disk).
 
 ### Windows: after installation
 
@@ -813,6 +817,9 @@ to the videos.
 7. **Emby**: writes `<data>/demande.sh` (Emby on Linux) or
    `<data>/demande.ps1` (Emby on Windows, with WSL), already set to the data's
    `demandes` folder, and shows the post-processing lines.
+8. **Recordings already on disk** (new installation, successful check):
+   analysis offered, inside the container (`/emby` must be mounted); see
+   [Analyze recordings already on disk](#analyze-recordings-already-on-disk).
 
 ### Docker: by hand
 
@@ -1029,6 +1036,56 @@ docker compose -f docker-compose.emby.yml up -d --build
    marker (boundaries to the frame) once tested and installed, with the Claude
    assistant ([Claude assistant](#claude-assistant-optional)) or by hand. Most bumpers don't need it: sound
    fingerprints and known ads are learned on their own from the validations.
+
+### Analyze recordings already on disk
+
+On a new installation, nothing has been learned yet, and you would have to
+wait for the next recordings to have something to validate. The recordings
+Emby has already made can be used right away: at the end of a **successful new
+installation**, the installation script offers to have them analyzed (only if
+someone is there to answer; never during an update).
+
+**What is offered**: recordings for which Emby still gives the channel
+(finished timer, channel still known to Emby). These are the name and number
+Emby passes to the post-processing (`{channelname}`, `{channelnumber}`): the
+analysis is filed under the same channel as the following recordings, and
+serves the same profile. Without a known channel, nothing is offered. At most
+4 per channel, the most recent, a different show first, kids' shows last.
+
+**Left out**: already analyzed (or waiting to be), with a `.VPrj` (VideoReDo
+project or validation), still recording, under 10 min. The list says how many
+for each reason.
+
+**Already with an `.edl`** (Comskip or another tool): offered separately, with
+"no" as the default. If you accept, the old `.edl` is kept as
+`<name>.edl.avant-detecteur`, then replaced by the detector's; Emby uses the
+new one right away. To go back to the old one: rename
+`<name>.edl.avant-detecteur` to `<name>.edl`.
+
+The analyses go through the post-processing queue: one at a time, at low
+priority, in the background (closing the window does not stop them). Count
+about 3 to 13 min per hour of video depending on the processor; a new Emby
+recording waits its turn. Each recording then shows up in the tool: **its
+channel's profile is learned when you validate it**; analysis alone learns
+nothing.
+
+To do it later (answered "no" at installation, Emby connected afterwards):
+
+```sh
+# Ubuntu
+cd /opt/detecteur && sudo -u emby env HOME=/var/lib/detecteur .venv/bin/python analyser_existants.py
+# Docker (from detecteur/docker)
+docker compose exec detecteur python analyser_existants.py
+```
+
+```powershell
+# Windows
+cd "C:\Program Files\Detecteur"; .\.venv\Scripts\python.exe analyser_existants.py
+```
+
+`--liste` shows what would be offered without starting anything;
+`--par-chaine N` changes the number per channel. A recording already analyzed
+is never offered again.
 
 ### Without validation: default settings
 

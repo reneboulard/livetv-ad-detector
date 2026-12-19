@@ -92,6 +92,46 @@ def minuterie(video):
             "direct": bool(t.get("IsLive")), "reprise": bool(t.get("IsRepeat"))}
 
 
+def chaines():
+    """{ChannelId: (nom, numéro)} des chaînes connues d'Emby, lues en lecture
+    seule dans sa base (data/library.db, MediaItems.type 28). Ce sont le
+    {channelname} et le {channelnumber} qu'Emby passe au post-traitement. Le
+    ChannelId d'une minuterie y renvoie ; une chaîne recréée par Emby (nouveau
+    balayage) a un nouvel identifiant : les minuteries d'avant n'y renvoient
+    plus. {} si la base est absente ou illisible."""
+    import sqlite3
+    f = reglages.emby_data("data", "library.db")
+    if not os.path.isfile(f):
+        return {}
+    uri = "file:" + ("/" if os.name == "nt" else "") + os.path.abspath(f).replace("\\", "/")
+    for mode in ("?mode=ro", "?mode=ro&immutable=1"):      # immutable : volume en lecture seule
+        try:
+            c = sqlite3.connect(uri + mode, uri=True, timeout=5)
+            try:
+                lignes = c.execute("select Id, Name, ChannelNumber from MediaItems "
+                                   "where type = 28").fetchall()
+            finally:
+                c.close()
+            return {str(i): ((n or "").strip(), (no or "").strip()) for i, n, no in lignes if n}
+        except sqlite3.Error:
+            continue
+    return {}
+
+
+def minuteries_terminees():
+    """Minuteries terminées (« Completed ») : [(chemin vu d'ici, minuterie brute)]."""
+    idx, _ = _charger()
+    out = []
+    for t in idx.values():
+        if t.get("Status") != "Completed" or not t.get("RecordingPath"):
+            continue
+        rp = reglages.vers_local(t["RecordingPath"])
+        if os.name != "nt":
+            rp = rp.replace("\\", "/")
+        out.append((rp, t))
+    return out
+
+
 def noter_fiche(fiche, video):
     """Range la minuterie dans la fiche mesures\\<nom>.json (clé « emby »).
     Ne touche à rien si la fiche n'existe pas ou si la minuterie est

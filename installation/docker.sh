@@ -30,6 +30,7 @@ set -eu
 
 ENREG=; BIBLIO=; DONNEES=; EMBY=; PUBLIER=127.0.0.1; PORT=8765; VAAPI=0; ESSAI=0; VERIFIER=0; SANS_BIB=0
 MAJ=0; MAJ_ARGS=
+NEUF=0     # installation neuve (pas de docker/.env) : analyse des enregistrements proposée à la fin
 while [ $# -gt 0 ]; do
   case "$1" in
     --enregistrements) ENREG=$2; shift ;;
@@ -225,6 +226,7 @@ if [ -f "$ENV" ]; then
   PORT=$(sed -n 's/^PORT=//p' "$ENV" | tail -1); PORT=${PORT:-8765}
   PUBLIER=$(sed -n 's/^PUBLIER=//p' "$ENV" | tail -1); PUBLIER=${PUBLIER:-127.0.0.1}
 else
+  NEUF=1
   if [ -z "$EMBY" ]; then
     if [ -d /var/lib/emby ]; then EMBY=/var/lib/emby
     elif [ "$WSL" = 1 ]; then
@@ -446,5 +448,16 @@ printf '%s\n' "   Revérifier plus tard : sh $CODE/installation/docker.sh --veri
 
 if [ "$ESSAI" = 0 ]; then
   B=0; bilan || B=$?
+  # Installation neuve réussie : analyse proposée des enregistrements d'Emby déjà
+  # sur le disque, dans le conteneur (il lit les minuteries et la base d'Emby
+  # sous /emby, s'il est monté ; la question est posée par analyser_existants.py).
+  if [ "$B" = 0 ] && [ "$NEUF" = 1 ] && [ -t 0 ]; then
+    etape "Enregistrements déjà sur le disque"
+    (cd "$DK" && $COMPOSE exec detecteur python -W ignore analyser_existants.py) \
+      || avis "analyse des enregistrements existants : échec (installation non touchée)"
+    # WSL éteint Debian (donc Docker) après la dernière fenêtre WSL : une analyse
+    # interrompue est reprise au redémarrage, mais abandonnée après 2 interruptions.
+    [ "$WSL" = 1 ] && avis "WSL : gardez une fenêtre WSL ouverte jusqu'à la fin des analyses (journal : $DONNEES/journaux) ; sinon elles s'arrêtent avec Debian"
+  fi
   exit $B
 fi

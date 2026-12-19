@@ -507,6 +507,21 @@ def traiter_demande(chemin, synchro=True):
     return ok
 
 
+def reprendre_si_libre(synchro=True):
+    """Demande restée dans en_cours (arrêt brutal, conteneur ou machine
+    redémarrés) sans autre demande en attente : vider() ne serait jamais
+    appelé par le service. Si aucun traitement ne tient le verrou, elle est
+    remise dans la file (ou abandonnée après ESSAIS_MAX), puis traitée."""
+    if not _lister(os.path.join(dossier_demandes(), "en_cours")):
+        return
+    with Verrou() as libre:
+        if not libre:                       # un traitement est en cours : rien d'interrompu
+            return
+        _reprendre_interrompues()
+    if en_attente():
+        vider(synchro)
+
+
 def vider(synchro=True):
     """Traite toutes les demandes en attente, sauf si un autre le fait déjà."""
     while True:
@@ -541,6 +556,7 @@ def main(argv):
         journal(_j("j.post.service_post_traitement_surveille", a=dossier_demandes()))
         import recalcul
         while True:
+            reprendre_si_libre(synchro)     # demande interrompue, sans autre en attente
             if en_attente():
                 vider(synchro)
             recalcul.assurer()              # recalculs en attente (redémarrage compris)
