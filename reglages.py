@@ -76,10 +76,14 @@ DEFAUTS = {
     # Coupure automatique des pubs après l'analyse (coupure.py) : « non » ;
     # « a_cote » : copie sans pubs à côté de l'original ; « remplacer » : la copie
     # vérifiée remplace l'original (qui part à la corbeille ou dans « à effacer ») ;
-    # « chapitre » : rien n'est coupé, copie <nom>.mkv sans réencodage avec un
+    # « chapitre » : rien n'est coupé, copie <nom> - chapitres.mkv sans réencodage avec un
     # chapitre au début de chaque segment d'émission (chapitres.py).
     "coupe_auto": "non",
+    # Aide de Claude à la détection (aide_claude.py) : au plus 8 questions à Claude (Opus)
+    # sur les limites douteuses d'une détection, avec l'abonnement Claude ou une clé API.
+    "claude_detection": False,
     "coupe_suffixe": " - sans pub",  # mode « a_cote » : <nom><suffixe>.mp4
+    "chapitre_suffixe": " - chapitres",  # mode « chapitre » : <nom><suffixe>.mkv
     "coupe_profil": "",              # profil d'encodage ; vide : celui de l'export
     # Accès à l'outil web (outil\acces.py)
     "ecoute": "127.0.0.1",           # adresse d'écoute ; « 0.0.0.0 » : tout le réseau

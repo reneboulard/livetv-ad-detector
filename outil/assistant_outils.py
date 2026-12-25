@@ -35,7 +35,11 @@ ICI = os.path.dirname(os.path.abspath(__file__))
 PROJET = os.path.dirname(ICI)
 sys.path.insert(0, PROJET)
 import reglages  # noqa: E402
-CAND = reglages.donnees_outil("candidats")
+# Marques et candidats : là où l'outil les écrit (edition.py). En mode essai
+# (OUTIL_ESSAI, hérité de l'outil par la session Claude), dans le dossier d'essai.
+ESSAI = os.environ.get("OUTIL_ESSAI", "")
+CAND = os.path.join(ESSAI, "candidats") if ESSAI else reglages.donnees_outil("candidats")
+ANNOT = os.path.join(ESSAI, "annotations") if ESSAI else reglages.donnees_outil("annotations")
 TRAVAIL = reglages.donnees_outil("claude", "travail")
 EXP = os.path.join(TRAVAIL, "exp")
 REP = reglages.donnees("reperes")
@@ -49,7 +53,10 @@ os.environ["PYTHONPATH"] = os.pathsep.join(p for p in (LIB, os.environ.get("PYTH
 PY = sys.executable
 FFMPEG = reglages.ffmpeg()
 CHAINES = "|".join(re.escape(c) for c in reglages.get("chaines")) or r"[A-Za-z0-9._]+"
-CODE = ["detect.py", "matin.py", "measure.py", "xds.py", "reglages.py"]
+# Copie de travail : tous les modules du projet (detect.py et matin.py en importent
+# d'autres : langues, emissions, xds…) et les fichiers de langue. Une liste fixe
+# devenait fausse à chaque nouveau module (copie qui plantait : cv « IMPOSSIBLE »).
+DOSSIERS_CODE = ["langues"]
 
 
 def _hash(p):
@@ -86,7 +93,7 @@ def _noter_origine(dossier, nom, clip):
     découpé (d'après outil\\annotations). La validation croisée écarte un
     repère quand elle note son enregistrement d'origine (matin.reperes_pour)."""
     enreg = ""
-    for a in glob.glob(os.path.join(reglages.donnees_outil("annotations"), "*.json")):
+    for a in glob.glob(os.path.join(ANNOT, "*.json")):
         try:
             d = json.load(open(a, encoding="utf-8"))
         except (OSError, ValueError):
@@ -115,7 +122,7 @@ def candidats():
         sources[_hash(s)] = os.path.basename(s).split(".source.")[0]
     ec = _ecartes()
     ann = {}
-    for a in glob.glob(os.path.join(reglages.donnees_outil("annotations"), "*.json")):
+    for a in glob.glob(os.path.join(ANNOT, "*.json")):
         try:
             d = json.load(open(a, encoding="utf-8"))
             for m in d.get("marques", []):
@@ -143,8 +150,12 @@ def preparer():
     if os.path.isdir(EXP):
         shutil.rmtree(EXP)
     os.makedirs(EXP)
-    for f in CODE:
-        shutil.copy2(os.path.join(PROJET, f), EXP)
+    for f in glob.glob(os.path.join(PROJET, "*.py")):
+        shutil.copy2(f, EXP)
+    for d in DOSSIERS_CODE:
+        if os.path.isdir(os.path.join(PROJET, d)):
+            shutil.copytree(os.path.join(PROJET, d), os.path.join(EXP, d),
+                            ignore=shutil.ignore_patterns("*.bak*"))
     if os.path.exists(os.path.join(PROJET, "config.json")):
         shutil.copy2(os.path.join(PROJET, "config.json"), EXP)
     if os.path.isdir(os.path.join(PROJET, "lib")):
@@ -232,9 +243,32 @@ def _lire_sans(txt):
     return out
 
 
+class _Double:
+    """Écrit à l'écran et dans un fichier (résultat de cv relu par Claude)."""
+    def __init__(self, ecran, fichier):
+        self.ecran, self.fichier = ecran, fichier
+
+    def write(self, t):
+        self.ecran.write(t)
+        self.fichier.write(t)
+        self.fichier.flush()
+
+    def flush(self):
+        self.ecran.flush()
+        self.fichier.flush()
+
+
 def cv():
     if not os.path.isdir(EXP):
         sys.exit("lancez d'abord : preparer")
+    # La validation croisée peut dépasser le délai des commandes de Claude (10 min) ;
+    # sa sortie part alors dans un fichier temporaire qu'il ne peut pas lire. Le
+    # résultat complet, verdict compris, est donc aussi écrit dans TRAVAIL.
+    res = os.path.join(TRAVAIL, "cv_resultat.txt")
+    fr = open(res, "w", encoding="utf-8")
+    sys.stdout = _Double(sys.__stdout__, fr)
+    print("Validation croisée commencée à", datetime.datetime.now().strftime("%H:%M:%S"),
+          "(finie quand la ligne VERDICT est écrite)")
     outv = os.path.join(TRAVAIL, "cv_production.txt")
     oute = os.path.join(TRAVAIL, "cv_travail.txt")
     cvpy = os.path.join(PROJET, "outils", "cv.py")

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title data-t="app.titre">Validation des pauses</title>
-<link rel="stylesheet" href="style.css?v=25">
+<link rel="stylesheet" href="style.css?v=30">
 <link rel="stylesheet" href="claude.css?v=2">
 <!-- Textes dans la langue choisie (réglage « langue »), puis leur application (data-t…) -->
 <script src="/langue.js"></script>
@@ -86,6 +86,7 @@
         <span><i class="pastille noir"></i><span data-t="legende.noirs">Noirs</span></span>
         <span><i class="pastille marque"></i><span data-t="legende.marques">Marques</span></span>
         <span data-t-title="legende.pubs.titre" title="Passages dont le son a déjà été entendu dans une pause validée des 30 derniers jours, toutes chaînes. Sert à repérer une pause en trop (rien de reconnu) ou manquée (reconnu hors pause), pas à caler une limite."><i class="pastille pub"></i><span data-t="legende.pubs">Pubs déjà entendues</span></span>
+        <span id="legende-marges" hidden data-t-title="legende.marges.titre" title="Zone grise : avant et après l'horaire prévu par Emby. Le programme commence souvent un peu après l'heure prévue."><i class="pastille marges"></i><span id="legende-marges-texte"></span></span>
         <span data-t-title="legende.conf.titre" title="D'après l'exactitude mesurée, sur vos enregistrements validés, de la règle qui a posé chaque limite. Survoler une pastille pour le détail."><span data-t="legende.conf">Limites du détecteur :</span>
           <span class="conf sure">●</span> <span data-t="conf.sure">sûre</span>
           <span class="conf probable">◆</span> <span data-t="conf.probable">probable</span>
@@ -143,6 +144,7 @@
         <div class="carte" id="carte-marques" hidden>
           <h2 data-t="marques.titre">Marques</h2>
           <div id="liste-marques" class="muted petit" data-t="marques.aucune">Aucune marque.</div>
+          <div id="test-candidat" class="test-candidat" hidden></div>
           <p class="muted petit"><span data-t="marques.note">Les clips et logos sont des candidats ; ils deviennent des repères seulement après vérification.</span>
             (<code>outil\candidats\</code>)</p>
         </div>
@@ -178,7 +180,7 @@
     </div>
   </div>
 </aside>
-<script src="app.js?v=41"></script>
+<script src="app.js?v=49"></script>
 <script src="claude.js?v=7"></script>
 </body>
 </html>

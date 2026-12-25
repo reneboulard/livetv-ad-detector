@@ -28,6 +28,7 @@ import time
 import numpy as np
 
 import images
+from images import grille
 
 reglages = images.reglages
 W, H = images.W, images.H
@@ -224,10 +225,10 @@ def flux(video):
             for p in pistes if int(p.get("channels") or 0) > 0]
 
 
-def temps_images(video, attendu, progres=lambda p: None, images_max=None):
+def temps_images(video, attendu, progres=lambda p: None, images_max=None, fps=0.0):
     """Temps (horodatage du fichier) de chaque image décodée, dans l'ordre."""
     p = subprocess.Popen([images.FFMPEG, "-hide_banner", "-nostats", "-loglevel", "info", "-copyts",
-                          "-i", video, "-map", "0:v:0", "-vf", "scale=32:18,showinfo",
+                          "-i", video, "-map", "0:v:0", "-vf", grille.filtre(fps) + "scale=32:18,showinfo",
                           "-vsync", "passthrough"] + (["-frames:v", str(images_max)] if images_max else []) +
                          ["-f", "null", "-"],
                          stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, **_lancement())
@@ -259,8 +260,8 @@ def temps_images(video, attendu, progres=lambda p: None, images_max=None):
 def graphe(garde, temps, fps, n_audio, fin=""):
     """Filtre complet : découpe des segments gardés puis mise bout à bout."""
     n = len(garde)
-    g = ["[0:v:0]bwdif=mode=0:parity=auto:deint=interlaced,split=%d%s"
-         % (n, "".join(f"[v{i}]" for i in range(n)))]
+    g = ["[0:v:0]bwdif=mode=0:parity=auto:deint=interlaced,%ssplit=%d%s"
+         % (grille.filtre(fps), n, "".join(f"[v{i}]" for i in range(n)))]
     for j in range(n_audio):
         g.append(f"[0:a:{j}]asplit={n}" + "".join(f"[a{j}_{i}]" for i in range(n)))
     entrees = ""
@@ -304,7 +305,7 @@ def convertir(video, garde, fps, n_images, sortie, progres=lambda etape, p: None
     nommé (None : celui des réglages)."""
     nom, prof, repli = resoudre(profil)
     pistes = flux(video)
-    temps = temps_images(video, n_images, lambda p: progres("lecture des temps des images", p))
+    temps = temps_images(video, n_images, lambda p: progres("lecture des temps des images", p), fps=fps)
     if abs(len(temps) - n_images) > 2:
         raise RuntimeError(f"{len(temps)} images lues au lieu de {n_images} mesurées : "
                            "la numérotation ne concorde pas, rien n'est exporté")
@@ -532,7 +533,7 @@ def essai(video, mean, fps, profil, cote, tolerance, progres=lambda etape: None)
     garde = _coupes_essai(mean, fps)
     pistes = flux(video)
     progres("lecture des temps des images")
-    temps = temps_images(video, garde[-1][1] + 1, images_max=garde[-1][1] + 1)
+    temps = temps_images(video, garde[-1][1] + 1, images_max=garde[-1][1] + 1, fps=fps)
     if len(temps) <= garde[-1][1]:
         raise RuntimeError("lecture des temps des images incomplète")
     with tempfile.TemporaryDirectory() as d:

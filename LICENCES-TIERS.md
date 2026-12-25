@@ -12,6 +12,7 @@ le code source du détecteur ne les contient pas.
 | Python 3.11 (image `python:3.11-slim-bookworm`) | exécution | PSF License | https://www.python.org/ |
 | Debian 12 (base de l'image) | système | licences libres des paquets Debian | https://www.debian.org/ |
 | numpy 2.4.6 | calculs | BSD 3 clauses | https://numpy.org/ |
+| Pillow 12.2.0 | planches d'images de l'aide de Claude à la détection | MIT-CMU | https://python-pillow.github.io/ |
 | tini | processus principal du conteneur | MIT | https://github.com/krallin/tini |
 | claude-agent-sdk (facultatif, `ASSISTANT=1`) | assistant Claude | régi par les conditions commerciales d'Anthropic ; clé API de l'utilisateur | https://code.claude.com/docs/en/agent-sdk/overview |
 

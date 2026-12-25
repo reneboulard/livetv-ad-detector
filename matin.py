@@ -377,17 +377,31 @@ def fautes(r):
 
 # ------------------------------------------------------------------ bilan
 def write_rows(rows):
-    old = []
-    if os.path.exists(BILAN):
-        with open(BILAN, encoding="utf-8-sig", newline="") as f:
-            old = list(csv.DictReader(f, delimiter=";"))
-    done = {(r["fichier"], r["outil"]) for r in rows}
-    old = [r for r in old if (r["fichier"], r["outil"]) not in done]
-    with reglages.ecriture(BILAN, encoding="utf-8-sig", newline="") as f:
-        w = csv.DictWriter(f, COLS, delimiter=";")
-        w.writeheader()
-        for r in old + rows:
-            w.writerow(r)
+    # Verrou : l'outil (validation) et progression.py peuvent écrire ensemble
+    with reglages.verrou(os.path.join(os.path.dirname(BILAN), "recalcul", ".bilan"),
+                         attendre=True):
+        old = []
+        if os.path.exists(BILAN):
+            with open(BILAN, encoding="utf-8-sig", newline="") as f:
+                old = list(csv.DictReader(f, delimiter=";"))
+        done = {(r["fichier"], r["outil"]) for r in rows}
+        old = [r for r in old if (r["fichier"], r["outil"]) not in done]
+        with reglages.ecriture(BILAN, encoding="utf-8-sig", newline="") as f:
+            w = csv.DictWriter(f, COLS, delimiter=";")
+            w.writeheader()
+            for r in old + rows:
+                w.writerow(r)
+
+
+def sans_apprentissage(tag, d, ref, pre, post):
+    """Note de la détection avec les règles générales seulement (ni profil, ni
+    repère, ni empreinte, ni bumper appris), comme sur une installation neuve.
+    Comparée à la note du détecteur : ce que les validations apportent
+    (progression.py)."""
+    br, _, cuts, total = quiet(
+        detect.run_detection, d, None, detect.profil_defaut(), None, None,
+        pre, post, reperes=[], grille=tag in detect.GRI_CHAINES)
+    return detect.score(br, ref, total, cuts=cuts, fps=detect.fps_of(d))
 
 
 def row(name, tag, outil, s):
@@ -460,6 +474,12 @@ def build(kind, files):
     if kind == "délai+modèles":
         for k in ("start", "end"):
             ps = [x for f in files for x in f[k]]
+            # Révisions de cadences différentes (29,97 et 59,94 i/s) :
+            # modèles de longueurs différentes ; on garde la cadence la plus
+            # fréquente (detect.py ignore un modèle d'une autre cadence).
+            if ps:
+                n = max(set(map(len, ps)), key=[len(x) for x in ps].count)
+                ps = [x for x in ps if len(x) == n]
             if len(ps) < 2:
                 return None
             m = np.median(np.array(ps), axis=0)
@@ -849,7 +869,7 @@ def main():
         # Même choix qu'en production : profil d'émission, sinon chaîne
         prof = next((p for p in (load_profile(n) for n in
                                  detect.profile_names(tag, video)) if p),
-                    None)
+                    None) or detect.profil_defaut()
         # (une révision corrigée et renotée ne profite pas des repères
         # découpés en elle : la note reste celle d'une première vue)
         m_pre, m_post = marges(meta, (pre, post))
@@ -863,6 +883,8 @@ def main():
         print("\n  " + _j("j.matin.coupures_validees", a=name, b=tag, c=len(ref)))
         print(line(_j("j.matin.detecteur"), s_det))
         rows.append(row(name, tag, "detecteur", s_det))
+        rows.append(row(name, tag, "sans",
+                        sans_apprentissage(tag, d, ref, m_pre, m_post)))
         cs = base + ".edl.comskip"
         if os.path.exists(cs):
             s_com = detect.score(detect.read_edl(cs), ref, total, cuts=cuts,

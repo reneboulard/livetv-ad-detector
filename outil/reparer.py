@@ -135,14 +135,16 @@ def _flux(fichier):
         except ValueError:
             pass
     d = sorted(b - a for a, b in zip(dts, dts[1:]))
+    # Émission à 24 images/s dans un flux à 29,97 : rythme régulier, pas une perte (grille.py)
+    film = images.grille.intervalles_film(dts)
     per = d[len(d) // 2] if d else 0.0          # durée d'une image (médiane)
     reculs = sauts = 0
     perdu = 0.0
-    for a, b in zip(dts, dts[1:]):
+    for a, b, f in zip(dts, dts[1:], film):
         e = b - a
         if e < -0.001:
             reculs += 1
-        elif per and e > 1.5 * per:
+        elif not f and per and e > 1.5 * per:
             sauts += 1
             perdu += e - per
     return {"paquets": len(dts), "reculs": reculs, "sauts": sauts, "perdu_s": round(perdu, 2),

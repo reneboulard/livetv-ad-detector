@@ -178,6 +178,11 @@ def charger(nom):
         detect.run_detection, d, fps, prof, None, None, pre, post,
         reperes=reperes, grille=tag in detect.GRI_CHAINES, infos=infos,
         bumper=matin._bumper_en_service(None, tag, detect.group_of(vorig), meta))
+    try:                    # limites déplacées par Claude à la détection (aide_claude.py)
+        import aide_claude
+        br = aide_claude.appliquer_fiche(nom, br, infos.get("limites"))
+    except Exception:
+        pass
     t_det = time.time() - t0
     # Confiance de chaque limite : origine (règle qui l'a posée) et niveau,
     # d'après l'exactitude mesurée sur les révisions (profils\confiance.json)
@@ -215,7 +220,8 @@ def charger(nom):
         fmt, orig = emissions.format_de(tag, groupe, meta)
         gabarit = emissions.gabarit_pour(tag, groupe, meta)
         emission.update(format=fmt, origine=orig, gabarit=gabarit,
-                        episodes=(gabarit or {}).get("episodes", 0))
+                        episodes=(gabarit or {}).get("episodes", 0),
+                        regle=emissions.regle_de(tag, groupe))
     except Exception:                          # jamais bloquant
         pass
     try:
@@ -229,6 +235,7 @@ def charger(nom):
                          pre, post, gabarit)]
     except Exception:                          # jamais bloquant
         pass
+    detect.suspectes_claude(suspectes, infos.get("limites"))
 
     # Coupures validées : le .VPrj validé à côté du .ts (le plus récent :
     # peut avoir été corrigé après l'intégration), sinon la copie intégrée.
@@ -266,7 +273,7 @@ def charger(nom):
         "pubs_info": pubs_info, "pubs_hors": pubs_hors,
         "suspectes": suspectes, "emission": emission,
         "valides": [[float(a), float(b)] for a, b in valides],
-        "source_valides": source,
+        "source_valides": source, "marges": _marges_emby(meta),
         "signaux": signaux, "t_detection": round(t_det, 1),
         "_mean": mean, "vu": time.time(),
     }
@@ -275,6 +282,18 @@ def charger(nom):
         while len(_charges) > _MAX_CHARGES:
             del _charges[min(_charges, key=lambda k: _charges[k]["vu"])]
     return r
+
+
+def _marges_emby(meta):
+    """Marges de la minuterie d'Emby et horaire prévu dans le fichier (s), pour la
+    ligne de temps ; None sans minuterie (jamais de valeur supposée)."""
+    e = meta.get("emby") or {}
+    try:
+        pre, post = float(e["pre"]), float(e["post"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    return {"pre": pre, "post": post, "debut": pre,
+            "fin": pre + float(e["duree"]) if e.get("duree") else None}
 
 
 def public(r):

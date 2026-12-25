@@ -90,8 +90,11 @@ installer <NOM> <clip>`.
    - **serie=<émission exacte>** : bumper propre à une série (nom du dossier de la
      série). **serie_debut=<début du nom>** : toutes les éditions d'une famille
      d'émissions. Rien : vaut pour toute la chaîne (films compris).
-5. **`cv` une seule fois** avec tous les repères de travail (3 à 8 min, délai d'au
-   moins 600000 ms). Verdict « aucun recul » ou « RECUL ». En cas de recul, change
+5. **`cv` une seule fois** avec tous les repères de travail (5 à 15 min selon le
+   nombre d'enregistrements validés, délai de 600000 ms). Si la commande dépasse ce
+   délai et continue en arrière-plan, attends puis lis
+   `outil/claude/travail/cv_resultat.txt` : le même résultat y est écrit, fini
+   quand la ligne `VERDICT` y apparaît. Verdict « aucun recul » ou « RECUL ». En cas de recul, change
    les réglages du repère fautif ou écarte-le, puis relance `cv`. Verdict
    « IMPOSSIBLE » (aucun enregistrement jugé) : ne propose **pas** l'installation ;
    montre la fin de la sortie à l'utilisateur et arrête-toi.

@@ -11,6 +11,7 @@ Règles :
   candidats, jamais installés automatiquement comme repères.
 """
 import datetime
+import glob
 import json
 import math
 import os
@@ -120,6 +121,8 @@ def enregistrer(nom, pauses):
         f.write("\n".join(lignes))
     with open(edl, "w", encoding="utf-8") as f:
         f.writelines(f"{s:.2f}\t{e:.2f}\t3\n" for s, e in sec)
+    import coupure
+    coupure.aligner_edl(nom, r["video"])      # .edl de la copie à chapitres, s'il y en a une
 
     # Relecture : chaque frontière doit retomber sur la même image
     import detect
@@ -146,6 +149,27 @@ def marques(nom):
         return []
     with open(p, encoding="utf-8") as f:
         return json.load(f).get("marques", [])
+
+
+def generique_identifie(tag, groupe):
+    """Un générique a-t-il été marqué dans un épisode de cette émission ? (La
+    fenêtre « ✓ Valider » ne demande la règle du générique que dans ce cas.)"""
+    if not tag or not groupe or groupe == "films" or not os.path.isdir(ANNOT):
+        return False
+    import detect
+    import matin
+    for a in glob.glob(os.path.join(ANNOT, "*.json")):
+        try:
+            with open(a, encoding="utf-8") as f:
+                d = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if not any(m.get("type") == "generique" for m in d.get("marques", [])):
+            continue
+        meta = matin.load_json(os.path.join(matin.MES, d.get("nom", "") + ".json"), {})
+        if meta.get("channel") == tag and detect.group_of(meta.get("video", "")) == groupe:
+            return True
+    return False
 
 
 def _ecrire_marques(nom, liste):

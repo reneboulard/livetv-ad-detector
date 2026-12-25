@@ -19,6 +19,7 @@ import threading
 import donnees
 from donnees import detect, matin
 import recalcul
+import progression
 
 _verrou = threading.Lock()
 
@@ -56,7 +57,7 @@ def _differer(tag):
 
 
 # ------------------------------------------------------------ validation
-def integrer(nom, format_emission=None, special=None, copie=None):
+def integrer(nom, format_emission=None, special=None, copie=None, bumpers=None, generique=None):
     """Intègre la validation d'un enregistrement (comme matin.py) en
     prenant le .VPrj là où se trouve réellement la vidéo ; le profil de la
     chaîne est recalculé plus tard. À faire avant d'effacer la vidéo.
@@ -64,7 +65,9 @@ def integrer(nom, format_emission=None, special=None, copie=None):
     l'usager à la validation (emissions.py), enregistrés avant l'intégration.
     `copie` (« refaire » / « effacer » / « garder ») : que faire de la copie
     faite par le détecteur avant la validation (coupure.py), sans pubs ou à
-    chapitres (choix de l'utilisateur dans la fenêtre « ✓ Valider »)."""
+    chapitres (choix de l'utilisateur dans la fenêtre « ✓ Valider »).
+    `bumpers` et `generique` : règle de validation d'une émission régulière
+    (emissions.regler_regle) ; aide à l'usager, sans effet sur la détection."""
     with _verrou:
         r = donnees.charger(nom)
         meta = matin.load_json(os.path.join(matin.MES, nom + ".json"), {})
@@ -73,6 +76,10 @@ def integrer(nom, format_emission=None, special=None, copie=None):
         if format_emission and groupe and groupe != "films":
             import emissions
             emissions.regler(tag, groupe, format_emission)
+        if (bumpers or generique) and groupe and groupe != "films":
+            import emissions
+            if emissions.format_de(tag, groupe, meta)[0] == emissions.REGULIERE:
+                emissions.regler_regle(tag, groupe, bumpers or None, generique or None)
         if special is not None:
             if special:
                 meta["special"] = True
@@ -92,14 +99,17 @@ def integrer(nom, format_emission=None, special=None, copie=None):
                                  detect.profile_names(tag, vorig)) if p), None)
         pre, post = matin.marges(meta)     # marges de la minuterie d'Emby
         br, _, cuts, total = matin.quiet(
-            detect.run_detection, d, None, prof, None, None, pre, post,
+            detect.run_detection, d, None, prof or detect.profil_defaut(), None, None, pre, post,
             # sans les repères découpés dans cet enregistrement : une
             # révision corrigée et renotée garde une note de première vue
             reperes=matin.reperes_pour(tag, detect.group_of(vorig), nom),
-            grille=tag in detect.GRI_CHAINES)
+            grille=tag in detect.GRI_CHAINES,
+            bumper=matin._bumper_en_service(None, tag, detect.group_of(vorig), meta))
         fps = detect.fps_of(d)
         s_det = detect.score(br, ref, total, cuts=cuts, fps=fps)
         rows = [matin.row(nom, tag, "detecteur", s_det)]
+        s_sans = matin.sans_apprentissage(tag, d, ref, pre, post)
+        rows.append(matin.row(nom, tag, "sans", s_sans))
         s_com = None
         cs = base + ".edl.comskip"
         if os.path.exists(cs):
@@ -121,13 +131,36 @@ def integrer(nom, format_emission=None, special=None, copie=None):
         matin.save_json(matin.STATE, state)
         res = _differer(tag)
         res["copie"] = _copie_apres_validation(nom, r["video"], copie)
+        _exemple_claude(nom)
         donnees.oublier(nom)
         res.update({"nom": nom, "pauses": len(ref),
                     "detecteur": {k: s_det[k] for k in
                                   ("exactes", "limites", "manquees", "en_trop")},
+                    # Chaîne sans profil : rien d'appris encore, rien à comparer
+                    "corrections": None if prof is None else
+                    {"avec": progression.corrections(s_det),
+                     "sans": progression.corrections(s_sans)},
                     "comskip": None if s_com is None else
                     {k: s_com[k] for k in ("exactes", "limites")}})
         return res
+
+
+def _exemple_claude(nom):
+    """Aide de Claude activée : planche d'exemples de cet enregistrement validé
+    (aide_claude.py), faite à part pendant que la vidéo existe encore."""
+    try:
+        import aide_claude
+        if not aide_claude.active():
+            return
+        import subprocess
+        import sys
+        opts = {"start_new_session": True} if os.name != "nt" else \
+            {"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP}
+        subprocess.Popen([sys.executable, os.path.join(matin.ROOT, "aide_claude.py"),
+                          "exemple", nom], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, close_fds=True, **opts)
+    except Exception:
+        pass
 
 
 def _copie_apres_validation(nom, video, choix):
@@ -159,13 +192,14 @@ def _copie_apres_validation(nom, video, choix):
 def revisions():
     """Révisions par chaîne (actives et retirées), profils, repères."""
     metas = _metas()
-    bilan = {}
+    bilan, ordre = {}, {}
     if os.path.exists(matin.BILAN):
         import csv
         with open(matin.BILAN, encoding="utf-8-sig", newline="") as f:
             for row in csv.DictReader(f, delimiter=";"):
                 if row.get("outil") == "detecteur":
                     bilan[row["fichier"]] = row
+                    ordre[row["fichier"]] = len(ordre)
     archive = donnees._index_archive()
     ret = _ret_dir()
     chaines = {}
@@ -177,14 +211,23 @@ def revisions():
         tag = m.get("channel", "")
         b = bilan.get(n, {})
         v = donnees.trouver_video(n, m, archive)
+        temps = None
+        if b:
+            try:
+                temps = progression.temps(b, detect.read_vprj(
+                    os.path.join(matin.VER if actif else ret, n + ".VPrj")))
+            except Exception:             # projet illisible : colonne vide
+                pass
         chaines.setdefault(tag, []).append({
             "nom": n, "groupe": detect.group_of(m.get("video", "")) or "",
             "etat": "active" if actif else "retirée",
             "retiree_le": m.get("retiree", ""),
             "integree_le": b.get("date", ""),
             "exactes": b.get("exactes"), "limites": b.get("limites"),
+            "temps": temps,
             "video": bool(v)})
     out = []
+    prog = progression.par_chaine()
     try:
         import emissions
     except Exception:
@@ -199,8 +242,10 @@ def revisions():
                 em = []
         out.append({
             "chaine": tag, "profil": _score_profil(tag),
+            "progression": prog.get(tag),
             "groupes": p.get("groupes", {}),
-            "revisions": sorted(chaines[tag], key=lambda r: r["nom"]),
+            "revisions": sorted(    # ordre des validations
+                chaines[tag], key=lambda r: (r["integree_le"], ordre.get(r["nom"], 0), r["nom"])),
             "reperes": reperes(tag), "emissions": em})
     return out
 
@@ -215,6 +260,17 @@ def regler_emission(tag, groupe, fmt):
     for n in list(donnees._charges):           # l'outil rejuge les pauses suspectes
         donnees.oublier(n)
     return res
+
+
+def regler_regle(tag, groupe, bumpers=None, generique=None):
+    """Écran Gestion : règle de validation d'une émission (bumpers, générique).
+    Aide à l'usager seulement : aucun recalcul."""
+    import emissions
+    with _verrou:
+        change = emissions.regler_regle(tag, groupe, bumpers or None, generique or None)
+    for n in list(donnees._charges):           # l'en-tête d'un enregistrement ouvert la montre
+        donnees.oublier(n)
+    return {"chaine": tag, "echeance": None, "change": change, "regle": True}
 
 
 def regler_special(nom, special):
@@ -264,8 +320,20 @@ def remettre(nom):
 
 
 # ------------------------------------------------------------ repères
+REPERE_INUTILISE_JOURS = 60   # Gestion : repère signalé s'il n'a pas servi depuis
+
+
 def reperes(tag):
     out = []
+    # date de dernière utilisation (detect.noter_utilisation), notée à chaque détection
+    util = matin.load_json(os.path.join(detect.REPERES_DIR, "utilisation.json"), {})
+    aujourd = datetime.date.today()
+
+    def jours(date):
+        try:
+            return (aujourd - datetime.date.fromisoformat(date)).days
+        except (TypeError, ValueError):
+            return None
     for etat, dossier in (("actif", detect.REPERES_DIR), ("désactivé", _des_dir())):
         for p in sorted(glob.glob(os.path.join(dossier, glob.escape(tag) + "-*.npz"))):
             import numpy as np
@@ -275,8 +343,14 @@ def reperes(tag):
             if "mean" in z.files:
                 info["duree_s"] = round(len(z["mean"]) / float(z["fps"]) if "fps" in z.files
                                         else len(z["mean"]) / 29.97, 2)
-            out.append({"fichier": os.path.basename(p), "etat": etat,
-                        "nom": os.path.basename(p)[len(tag) + 1:-4], **info})
+            if "fps" in z.files:
+                info["cadence"] = detect.cadence(float(z["fps"]))
+            nom = os.path.basename(p)[len(tag) + 1:-4]
+            vu = util.get(f"{tag}-{nom}")
+            info["utilisation"] = None if nom.startswith("auto-") else {
+                "vu": vu, "jours": jours(vu), "suivi": util.get("_debut"),
+                "suivi_jours": jours(util.get("_debut")), "seuil": REPERE_INUTILISE_JOURS}
+            out.append({"fichier": os.path.basename(p), "etat": etat, "nom": nom, **info})
     return out
 
 

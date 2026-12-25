@@ -12,34 +12,32 @@ import re
 
 
 def _en_ligne(t, liens):
-    morceaux = re.split(r"(`[^`]+`)", t)
-    out = []
-    for m in morceaux:
-        if len(m) > 1 and m.startswith("`") and m.endswith("`"):
-            out.append("<code>" + html.escape(m[1:-1]) + "</code>")
-            continue
-        m = html.escape(m, quote=False)
-        m = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", m)
-        m = re.sub(r"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])", r"<em>\1</em>", m)
+    codes = []
 
-        def lien(x):
-            texte, cible = x.group(1), x.group(2)
-            if callable(liens):                         # pages() : liens résolus d'une page à l'autre
-                href = liens(cible)
-                if href:
-                    return f'<a href="{html.escape(href)}">{texte}</a>'
-                if re.match(r"^https?://", cible):
-                    return f'<a href="{html.escape(cible)}">{texte}</a>'
-                return texte
-            base = cible.split("#")[0]
-            if base in liens:
-                return f'<a href="{liens[base]}{cible[len(base):]}">{texte}</a>'
-            if cible.startswith("#") or re.match(r"^https?://", cible):
+    def garder(x):                                      # le code est mis de côté : **`x`** reste possible
+        codes.append("<code>" + html.escape(x.group(1)) + "</code>")
+        return f"\x00{len(codes) - 1}\x00"
+    m = html.escape(re.sub(r"`([^`]+)`", garder, t), quote=False)
+    m = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", m)
+    m = re.sub(r"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])", r"<em>\1</em>", m)
+
+    def lien(x):
+        texte, cible = x.group(1), x.group(2)
+        if callable(liens):                         # pages() : liens résolus d'une page à l'autre
+            href = liens(cible)
+            if href:
+                return f'<a href="{html.escape(href)}">{texte}</a>'
+            if re.match(r"^https?://", cible):
                 return f'<a href="{html.escape(cible)}">{texte}</a>'
-            return texte  # fichier du dépôt : pas de lien sur le site
-        m = re.sub(r"\[([^\]]+)\]\(([^)\s]+)\)", lien, m)
-        out.append(m)
-    return "".join(out)
+            return texte
+        base = cible.split("#")[0]
+        if base in liens:
+            return f'<a href="{liens[base]}{cible[len(base):]}">{texte}</a>'
+        if cible.startswith("#") or re.match(r"^https?://", cible):
+            return f'<a href="{html.escape(cible)}">{texte}</a>'
+        return texte  # fichier du dépôt : pas de lien sur le site
+    m = re.sub(r"\[([^\]]+)\]\(([^)\s]+)\)", lien, m)
+    return re.sub("\x00(\\d+)\x00", lambda x: codes[int(x.group(1))], m)
 
 
 def _ancre(titre, vus):
@@ -80,13 +78,23 @@ def markdown(texte, liens=None, vus=None, blocs=None, h1=1):
         while liste and liste[-1][1] > jusqua:
             out.append("</li></" + liste.pop()[0] + ">")
 
+    def dans_liste(l):
+        """Une ligne en retrait appartient à l'élément de liste qui la contient : ferme
+        seulement les listes au moins aussi en retrait qu'elle (toutes, sans retrait)."""
+        fermer_listes(len(l) - len(l.lstrip()) - 1)
+        fermer_item()
+
+    coupe = False                                       # ligne vide vue dans l'élément de liste en cours
     while i < len(lignes):
         l = lignes[i]
         if l.strip().startswith("```"):
-            fermer_para(); fermer_listes()
+            fermer_para(); dans_liste(l)
+            coupe = False
+            retrait = len(l) - len(l.lstrip())
             bloc, i = [], i + 1
             while i < len(lignes) and not lignes[i].strip().startswith("```"):
-                bloc.append(lignes[i]); i += 1
+                x = lignes[i]
+                bloc.append(x[min(retrait, len(x) - len(x.lstrip())):]); i += 1
             out.append("<pre><code>" + html.escape("\n".join(bloc)) + "</code></pre>")
             i += 1
             continue
@@ -106,7 +114,8 @@ def markdown(texte, liens=None, vus=None, blocs=None, h1=1):
             i += 1
             continue
         if l.lstrip().startswith("|") and i + 1 < len(lignes) and re.match(r"^\s*\|[\s:|-]+\|\s*$", lignes[i + 1]):
-            fermer_para(); fermer_listes()
+            fermer_para(); dans_liste(l)
+            coupe = False
 
             def cellules(x):
                 return [c.strip() for c in x.strip().strip("|").split("|")]
@@ -129,17 +138,20 @@ def markdown(texte, liens=None, vus=None, blocs=None, h1=1):
             fermer_para()
             ind, genre = len(m.group(1)), ("ul" if m.group(2) in "-*" else "ol")
             fermer_item()
+            debut = m.group(2)[:-1] if genre == "ol" else "1"     # une liste peut commencer à 8
+            ouvrir = f"<{genre}><li>" if debut == "1" else f'<{genre} start="{int(debut)}"><li>'
             if liste and ind > liste[-1][1]:
-                out.append(f"<{genre}><li>")
+                out.append(ouvrir)
                 liste.append((genre, ind))
             else:
                 fermer_listes(ind)
                 if liste and liste[-1][1] == ind:
                     out.append("</li><li>")
                 else:
-                    out.append(f"<{genre}><li>")
+                    out.append(ouvrir)
                     liste.append((genre, ind))
             item.append(m.group(3))
+            coupe = False
             i += 1
             continue
         if not l.strip():
@@ -150,9 +162,17 @@ def markdown(texte, liens=None, vus=None, blocs=None, h1=1):
                 j += 1
             if liste and not (j < len(lignes) and (lignes[j].startswith(" ") or re.match(r"^([-*]|\d+[.)])\s", lignes[j]))):
                 fermer_listes()
+            elif item:                                  # ligne vide dans un élément : paragraphe suivant
+                fermer_item()
+                coupe = True
             i += 1
             continue
         if liste and l.startswith(" "):
+            if liste[-1][1] >= len(l) - len(l.lstrip()):
+                dans_liste(l)
+            if coupe and not item:
+                out.append("<br><br>")
+            coupe = False
             item.append(l.strip())
             i += 1
             continue

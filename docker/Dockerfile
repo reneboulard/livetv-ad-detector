@@ -3,7 +3,8 @@
 # Debian 12 : Python 3.11 et ffmpeg 5.1, comme sur l'installation Windows d'origine.
 FROM python:3.11-slim-bookworm
 
-# ASSISTANT=1 ajoute le SDK de l'assistant Claude (il faut ensuite une clé API et DETECTEUR_ASSISTANT=oui)
+# ASSISTANT=1 ajoute le module de Claude (il faut ensuite une clé API ou un jeton d'abonnement, et
+# DETECTEUR_ASSISTANT=oui ou DETECTEUR_CLAUDE_DETECTION=oui)
 ARG ASSISTANT=0
 # VAAPI=1 ajoute les pilotes VA-API (cartes AMD : mesa ; Intel : intel-media) pour le profil
 # d'export « vaapi » ; il faut aussi donner /dev/dri au conteneur (docker-compose.yml). Pas essayé.

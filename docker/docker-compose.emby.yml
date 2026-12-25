@@ -48,6 +48,8 @@ services:
     build:
       context: ..
       dockerfile: docker/Dockerfile
+      args:
+        ASSISTANT: "${ASSISTANT:-0}"     # 1 : ajoute le module de Claude
     image: detecteur:local
     container_name: detecteur
     restart: unless-stopped
@@ -61,7 +63,10 @@ services:
       DETECTEUR_MOT_DE_PASSE: "${MOT_DE_PASSE:-}"
       DETECTEUR_MOT_DE_PASSE_FICHIER: "${MOT_DE_PASSE_FICHIER:-}"
       DETECTEUR_ASSISTANT: "${ASSISTANT_ACTIF:-non}"
+      DETECTEUR_CLAUDE_DETECTION: "${CLAUDE_DETECTION:-non}"
+      # Connexion à Claude : l'une OU l'autre (clé API, ou jeton d'abonnement)
       ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
+      CLAUDE_CODE_OAUTH_TOKEN: "${CLAUDE_CODE_OAUTH_TOKEN:-}"
     volumes:
       - "${DONNEES:-./donnees}:/donnees"
       - "${ENREGISTREMENTS:?indiquer ENREGISTREMENTS dans .env}:/enregistrements"

@@ -2,15 +2,17 @@
 
 Réglage « coupe_auto » = « chapitre » : après l'analyse, l'enregistrement est
 recopié tel quel (sans réencodage, toutes les pistes audio) dans
-« <nom>.mkv », à côté de l'original, avec un chapitre au DÉBUT DE CHAQUE
+« <nom> - chapitres.mkv » (réglage « chapitre_suffixe »), à côté de l'original, avec un chapitre au DÉBUT DE CHAQUE
 SEGMENT d'émission, c'est-à-dire à la fin de chaque pause :
 
     Marge | Segment 1 ……… pub | Segment 2 ……… pub | Segment 3 …
 
 Dans Emby, « chapitre suivant » dépose toujours au début du segment suivant,
 jamais dans une pub (aucun chapitre au début d'une pause : un seul appui).
-La copie garde le nom de l'enregistrement : Emby (ou un plugin) y applique le même
-.edl (mêmes temps), le saut de chapitre rattrape son retard.
+Le nom suit la convention d'Emby pour une autre version de la même vidéo
+(« <nom> - <étiquette> ») : l'étiquette dit laquelle on ouvre. La copie a son propre
+.edl, le même que celui de l'original (mêmes temps) ; le saut de chapitre rattrape
+le retard du saut automatique.
 
 Placement : chaque chapitre est mis au temps réel de la 1re image du segment
 (numérotation du détecteur, temps lus image par image dans l'original), puis
@@ -29,6 +31,7 @@ import numpy as np
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 
+import grille  # noqa: E402
 import reglages  # noqa: E402
 from langues import j as _j, jr as _jr  # noqa: E402
 
@@ -115,12 +118,15 @@ def _remux(video, meta, sortie):
         raise RuntimeError("copie impossible : " + (err[-1] if err else f"code {r.returncode}"))
 
 
-def _luminosites(fichier, debut, n):
+def _luminosites(fichier, debut, n, fps=0.0, decalage=0.0):
     """`n` images à partir du temps `debut` de la copie, réduites comme measure.py."""
     from measure import W, H
+    # Sur la grille (grille.py) : ramenée aux horodatages de l'original, où elle est calée
+    g = f"setpts=PTS+{decalage:.6f}/TB," + grille.filtre(fps) if grille.filtre(fps) else ""
     r = subprocess.run([reglages.ffmpeg(), "-hide_banner", "-loglevel", "error", "-nostdin",
-                        "-ss", f"{max(0.0, debut):.6f}", "-i", fichier, "-map", "0:v:0",
-                        "-frames:v", str(n), "-vf", f"scale={W}:{H}:flags=fast_bilinear,format=gray",
+                        "-ss", f"{max(0.0, debut):.6f}", *grille.entree(fps), "-i", fichier, "-map", "0:v:0",
+                        "-frames:v", str(n), *(["-vsync", "passthrough"] if g else []),
+                        "-vf", g + f"scale={W}:{H}:flags=fast_bilinear,format=gray",
                         "-f", "rawvideo", "-"],
                        capture_output=True, timeout=300, **_lancement())
     img = np.frombuffer(r.stdout, np.uint8)
@@ -128,7 +134,7 @@ def _luminosites(fichier, debut, n):
     return img[:k * W * H].reshape(k, -1).mean(1) if k else np.zeros(0)
 
 
-def _verifier_point(fichier, mean, temps, chapitre, k):
+def _verifier_point(fichier, mean, temps, chapitre, k, fps=0.0, decalage=0.0):
     """Le chapitre (temps lu dans la copie) tombe-t-il sur l'image k ? Décode
     les images autour de lui dans la copie et les compare à la mesure de
     l'original : la k-ième doit être celle qui commence au chapitre."""
@@ -139,7 +145,7 @@ def _verifier_point(fichier, mean, temps, chapitre, k):
     # VERIF_AVANT images avant le chapitre, moins un quart d'image : la 1re
     # image qui sort doit être la a-ième si le chapitre est bien sur la k-ième
     debut = chapitre - (temps[k] - temps[a]) - 0.25 * (temps[a + 1] - temps[a])
-    vu = _luminosites(fichier, debut, b - a)
+    vu = _luminosites(fichier, debut, b - a, fps, decalage)
     ref = np.asarray(mean[a:b], float)
 
     def part(o):
@@ -153,14 +159,14 @@ def _verifier_point(fichier, mean, temps, chapitre, k):
             "decalage": 0 if part(meilleur) <= p0 else meilleur}
 
 
-def faire(video, garde, mean, sortie, journal=print):
+def faire(video, garde, mean, sortie, journal=print, fps=0.0):
     """Copie à chapitres de `video` écrite dans `sortie` (fichier provisoire :
     l'appelant le met ensuite à sa place). `garde` : segments [(1re image,
     dernière image)] du détecteur. Rend {ok, chapitres, verification, …} ;
     si la vérification échoue, `sortie` est effacé. Erreur : exception."""
     import export_ffmpeg
     n = len(mean)
-    temps = export_ffmpeg.temps_images(video, n)
+    temps = export_ffmpeg.temps_images(video, n, fps=fps)
     if abs(len(temps) - n) > 2:
         raise RuntimeError(f"{len(temps)} images lues au lieu de {n} mesurées : "
                            "la numérotation ne concorde pas")
@@ -188,7 +194,7 @@ def faire(video, garde, mean, sortie, journal=print):
         # chapitres relus dans la copie : ce sont eux que le lecteur suivra
         lus = [float(c["start_time"]) for c in _sonde(sortie, "-show_chapters").get("chapters", [])]
         segments = lus[len(lus) - len(garde):] if len(lus) >= len(garde) else []
-        points = [_verifier_point(sortie, mean, temps, c, a) for c, (a, _) in zip(segments, garde)]
+        points = [_verifier_point(sortie, mean, temps, c, a, fps, decalage) for c, (a, _) in zip(segments, garde)]
         bons = sum(1 for x in points if x["ok"])
         premiere = _premiere_image(sortie)
         ok = (len(lus) == len(chaps) and len(points) == len(garde) and bons == len(points)

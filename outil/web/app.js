@@ -114,6 +114,8 @@ async function ouvrir(nom, n) {
     ? T("info.valide", { s: T("source." + r.source_valides, null, r.source_valides) }) : T("info.non_valide") }));
   if (r.repare) fiche.push(T(r.repare.auto ? "info.repare_auto" : "info.repare", { d: r.repare.date }));
   const lignes = [fiche.join(" · ")];
+  const rt = texteRegle(e);
+  if (rt) lignes.push(rt);
   etat.det = enImages(r.detecteur);
   etat.conf = r.confiance || [];
   const nc = { "sûre": 0, probable: 0, douteuse: 0 };
@@ -143,6 +145,18 @@ async function ouvrir(nom, n) {
   appliquerVue();
   majTout();
   aller(n !== undefined ? n : (etat.fr[0] ? etat.fr[0].n : 0));
+}
+
+// Règle de validation de l'émission (bumpers, générique) : rappelée dans
+// l'en-tête et sur la ligne de décision du mode Pauses, pour valider chaque
+// épisode comme les précédents. "" si rien n'est choisi ou émission unique.
+function texteRegle(e, court) {
+  const rg = e && e.format === "reguliere" ? e.regle || {} : {};
+  if (!rg.bumpers && !rg.generique) return "";
+  const p = [];
+  if (rg.bumpers) p.push(T("regle.bumpers") + " : " + T("regle.bumpers." + rg.bumpers));
+  if (rg.generique) p.push(T("regle.generique") + " : " + T("regle.generique." + rg.generique));
+  return court ? p.join(" · ") : T("info.regle", { r: p.join(" · "), d: rg.regle_date || "?" });
 }
 
 // ------------------------------------------------------------ modes
@@ -236,6 +250,12 @@ function dessinerLigne() {
   const css = getComputedStyle(document.documentElement), col = (v) => css.getPropertyValue(v).trim();
   const x = (t) => (t / r.duree) * W, xn = (n) => x(t_de(n));
   g.clearRect(0, 0, W, H);
+  // marges d'Emby : voile gris avant l'heure prévue du début et après celle de la fin
+  const mg = r.marges, traits = [];
+  g.fillStyle = col("--muted"); g.globalAlpha = 0.22;
+  if (mg && mg.debut > 0) { const px = x(Math.min(mg.debut, r.duree)); g.fillRect(0, 0, px, H); traits.push(px); }
+  if (mg && mg.fin !== null && mg.fin < r.duree) { const px = x(Math.max(mg.fin, 0)); g.fillRect(px, 0, W - px, H); traits.push(px); }
+  g.globalAlpha = 1;
   g.fillStyle = col("--bord"); g.fillRect(0, 2, W, 16); g.fillRect(0, 22, W, 16);
   g.fillStyle = col("--det");
   for (const [a, b] of etat.det) g.fillRect(xn(a), 2, Math.max(1.5, xn(b + 1) - xn(a)), 16);
@@ -283,9 +303,16 @@ function dessinerLigne() {
   if (etat.mode) g.fillRect(xn(etat.mode.a) - 1.5, 38, 3, 8);
   g.fillStyle = col("--muted");
   for (let t = 600; t < r.duree; t += 600) g.fillRect(x(t), 124, 1, 6);
+  g.globalAlpha = 0.8;
+  for (const px of traits) g.fillRect(px - 0.5, 0, 1, H);      // heures prévues
+  g.globalAlpha = 1;
   g.fillStyle = col("--accent");
   g.fillRect(x(t_de(etat.centre)) - 1, 0, 2, H);
+  $("#legende-marges").hidden = !mg;
+  if (mg) $("#legende-marges-texte").textContent = T("legende.marges", { a: dureeMarge(mg.pre), b: dureeMarge(mg.post) });
 }
+// Marge en minutes, ou en secondes si elle ne tombe pas juste (« 3 min », « 90 s », « −2 min »)
+const dureeMarge = (s) => (s < 0 ? "−" : "") + (s % 60 ? Math.abs(s) + " s" : Math.abs(s) / 60 + " min");
 $("#ligne").addEventListener("click", (ev) => {
   if (!etat.r) return;
   const rect = ev.currentTarget.getBoundingClientRect();
@@ -484,6 +511,8 @@ function afficherDecision() {
       bouton(T("decision.fin_bouton"), () => modifier("fin", n), !!p, "]"),
       bouton(T("decision.nouvelle_bouton"), () => { etat.mode = { type: "nouvelle", a: n }; majTout(); afficherBande(); }, !dedans),
       bouton(T("decision.supprimer_bouton"), supprimerPause, !!p));
+    const rc = texteRegle(etat.r.emission, true);
+    if (rc) D.append(html(`<span class="regle" title="${TH("decision.regle_titre")}">📏 ${echap(rc)}</span>`));
     return;
   }
   // Mode marques
@@ -581,6 +610,10 @@ async function demanderValidation() {
   return new Promise((ok) => {
     const em = etat.r.emission || {};
     const serie = em.groupe && em.groupe !== "films";
+    // règle de validation d'une émission régulière : où vont ses bumpers et son
+    // générique d'ouverture (demandée seulement si un générique a été marqué)
+    const rg = em.regle || {};
+    const avecGen = !!(em.generique_identifie || rg.generique);
     const fond = document.createElement("div");
     fond.className = "fenetre-fond";
     fond.innerHTML = `<div class="fenetre" role="dialog" aria-modal="true">
@@ -596,6 +629,14 @@ async function demanderValidation() {
           ${em.gabarit ? " " + T("valider.gabarit", { n: em.gabarit.episodes, a: Math.round(em.gabarit.pause_min), b: Math.round(em.gabarit.pause_max) }) : ""}</p>
         <label id="vf-special-l"><input type="checkbox" id="vf-special"${em.special ? " checked" : ""}>
           ${TH("valider.special_1")} <b>${TH("valider.special")}</b>${TH("valider.special_2")}</label>
+      </fieldset>
+      <fieldset id="vf-regle"><legend>${TH("valider.regle_legend")}</legend>
+        <p class="muted petit">${rg.bumpers ? T("valider.regle_deja", { d: echap(rg.regle_date || "?") }) : TH("valider.regle_aide")}</p>
+        <p class="petit"><b>${TH("regle.bumpers")}</b> :
+          ${["pause", "emission", "aucun"].map((v) => `<label class="enligne"><input type="radio" name="vf-bumpers" value="${v}"${rg.bumpers === v ? " checked" : ""}> ${TH("regle.bumpers." + v)}</label>`).join(" ")}</p>
+        ${avecGen ? `<p class="petit"><b>${TH("regle.generique")}</b> :
+          ${["emission", "pause"].map((v) => `<label class="enligne"><input type="radio" name="vf-generique" value="${v}"${rg.generique === v ? " checked" : ""}> ${TH("regle.generique." + v)}</label>`).join(" ")}</p>` : ""}
+        <p id="vf-regle-manque" class="ko petit" hidden>${TH("valider.regle_manque")}</p>
       </fieldset>` : `<p class="muted petit">${TH(em.groupe === "films" ? "valider.film_unique" : "valider.non_serie")}</p>`}
       ${demanderCopie ? `<fieldset><legend>${TH(chap ? "valider.chapitres_legend" : "valider.copie_legend")}</legend>
         <p class="muted petit">${T("valider.copie_faite", { f: echap(copie.fichier.split(/[\\/]/).pop()), d: echap(copie.date || "?") })}
@@ -612,7 +653,9 @@ async function demanderValidation() {
     </div>`;
     document.body.appendChild(fond);
     const sp = fond.querySelector("#vf-special-l");
-    const majSpecial = () => { if (sp) sp.hidden = fond.querySelector('input[name="vf-format"]:checked')?.value !== "reguliere"; };
+    const rgf = fond.querySelector("#vf-regle");
+    const majSpecial = () => { const reg = fond.querySelector('input[name="vf-format"]:checked')?.value === "reguliere";
+      if (sp) sp.hidden = !reg; if (rgf) rgf.hidden = !reg; };
     fond.querySelectorAll('input[name="vf-format"]').forEach((x) => { x.onchange = majSpecial; });
     majSpecial();
     if (demanderCopie) fond.querySelector(`input[name="vf-copie"][value="${choixCopieRetenu(chap)}"]`).checked = true;
@@ -624,12 +667,18 @@ async function demanderValidation() {
     fond.querySelector("#vf-ok").onclick = () => {
       const f = fond.querySelector('input[name="vf-format"]:checked');
       const reg = f && f.value === "reguliere";
+      const rb = fond.querySelector('input[name="vf-bumpers"]:checked');
+      const rgen = fond.querySelector('input[name="vf-generique"]:checked');
+      // émission régulière : la règle doit être choisie (une fois pour toutes)
+      if (serie && reg && (!rb || (avecGen && !rgen))) {
+        const m = fond.querySelector("#vf-regle-manque"); m.hidden = false; m.scrollIntoView({ block: "center" }); return; }
       const c = fond.querySelector('input[name="vf-copie"]:checked');
       if (c) { try { localStorage.setItem(cleChoixCopie(chap), c.value); } catch (e) { /* stockage indisponible */ } }
       fin({ format: serie && f ? f.value : null, special: serie ? (reg && fond.querySelector("#vf-special").checked) : null,
-            copie: c ? c.value : null });
+            copie: c ? c.value : null,
+            bumpers: serie && reg && rb ? rb.value : null, generique: serie && reg && rgen ? rgen.value : null });
     };
-    fond.querySelector("#vf-ok").focus();
+    fond.querySelector("#vf-ok").focus({ preventScroll: true });
   });
 }
 async function valider() {
@@ -641,12 +690,14 @@ async function valider() {
   document.body.classList.add("occupe");
   message(TH("valider.integration"));
   try {
-    const r = await api("/api/valider", { nom, format: choix.format, special: choix.special, copie: choix.copie });
+    const r = await api("/api/valider", { nom, format: choix.format, special: choix.special, copie: choix.copie,
+                                          bumpers: choix.bumpers, generique: choix.generique });
     await ouvrir(nom, n);
     message(`<b>${TH("valider.integre")}</b> ${T("valider.fait_detecteur", { x: r.detecteur.exactes, y: r.detecteur.limites })}` +
       (r.detecteur.manquees || r.detecteur.en_trop ? " " + T("valider.fait_manquees", { m: r.detecteur.manquees, t: r.detecteur.en_trop }) : "") +
       (r.comskip ? ` ; Comskip ${r.comskip.exactes}/${r.comskip.limites}` : "") +
-      `.<br>${texteRecalcul(r)}` + texteCopie(r.copie) +
+      "." + (r.corrections ? `<br>${TH("valider.corrections", { a: r.corrections.avec, s: r.corrections.sans })}` : "") +
+      `<br>${texteRecalcul(r)}` + texteCopie(r.copie) +
       `<br>${T("valider.fait_apres")}` +
       (r.detecteur.exactes < r.detecteur.limites || r.detecteur.manquees || r.detecteur.en_trop
         ? ` <button class="pc-expliquer">${TH("bouton.expliquer")}</button>` : ""));
@@ -710,6 +761,7 @@ async function suivreRecalcul(tout_de_suite) {
       if (c.en_cours || c.attente.length) prochain = Math.min(prochain, 15000);
       morceaux.push(...mc);
     } catch (err) { /* ancien serveur */ }
+    if (testEnCours()) { morceaux.push(T("test.banniere", { e: testCand.nom || "", x: T("test.etape." + (testCand.etape || "attente"), null, testCand.etape || "") })); prochain = Math.min(prochain, 10000); }
     s.hidden = !morceaux.length;
     s.textContent = morceaux.join(" · ");
     if (attend.length && !e.en_cours) {
@@ -1293,6 +1345,14 @@ function messageG(txt, erreur) {
   const m = $("#message-gestion");
   m.hidden = !txt; m.className = erreur ? "erreur" : ""; m.innerHTML = txt || "";
 }
+// Corrections à faire avec et sans ce que les validations ont appris (progression.py)
+function progressionUI(p) {
+  if (!p) return "";
+  const verdict = p.verdict === "tot" ? (p.reste ? TH("progression.tot", { n: p.reste }) : "") : TH("progression." + p.verdict);
+  const l = [p.n ? TH("progression.resume", { n: p.n, a: p.avec, s: p.sans }) : "", verdict,
+             p.attente ? TH("progression.attente", { n: p.attente }) : ""].filter(Boolean);
+  return l.length ? `<p class="petit">${l.join(" · ")}</p>` : "";
+}
 async function afficherGestion() {
   if (etat.r && sale() && !confirm(T("confirmer.abandon"))) return;
   etat.r = null;
@@ -1317,9 +1377,10 @@ async function afficherGestion() {
     d.innerHTML = `<h2>${ch.chaine} <span class="score">${fmtScore(p)}</span>
       <span class="muted petit">${TH("gestion.chaine.resume", { p: nomProfil(p.choix),
         n: ch.revisions.filter((r) => r.etat === "active").length })}</span></h2>
+      ${progressionUI(ch.progression)}
       <p class="muted petit">${grp}</p>
-      <table><thead><tr><th>${TH("gestion.col.revision")}</th><th>${TH("gestion.col.emission")}</th>
-        <th>${TH("gestion.col.integree")}</th><th>${TH("gestion.col.detecteur")}</th><th>${TH("gestion.col.etat")}</th><th></th></tr></thead><tbody></tbody></table>
+      <table><thead><tr><th>${TH("gestion.col.revision")}</th>
+        <th>${TH("gestion.col.integree")}</th><th>${TH("gestion.col.detecteur")}</th><th title="${TH("gestion.col.temps.aide")}">${TH("gestion.col.temps")}</th><th>${TH("gestion.col.etat")}</th><th></th></tr></thead><tbody></tbody></table>
       <h3 class="petit" style="margin:12px 0 4px">${TH("gestion.emissions")} <span class="muted">${TH("gestion.emissions.aide")}</span></h3>
       <table class="ems gestion-emissions"><tbody></tbody></table>
       <h3 class="petit" style="margin:12px 0 4px">${TH("gestion.reperes")}</h3><table class="reps"><tbody></tbody></table>`;
@@ -1335,8 +1396,27 @@ async function afficherGestion() {
         <td class="muted">${TH("gestion.emission.episodes", { n: e.episodes })}${e.speciaux ? " " + TH("gestion.emission.speciaux", { n: e.speciaux }) : ""}</td>
         <td class="muted">${gb ? TH("gestion.emission.gabarit", { n: gb.nombre[0] === gb.nombre[1] ? gb.nombre[0] : gb.nombre.join("-"),
             a: Math.round(gb.pause_min), b: Math.round(gb.pause_max), s: Math.round(gb.segment_min) })
-          : (e.format === "reguliere" ? TH("gestion.emission.gabarit_attente") : "")}</td>`;
+          : (e.format === "reguliere" ? TH("gestion.emission.gabarit_attente") : "")}</td>
+        <td class="regle-g"></td>`;
       tr.querySelector("b").textContent = e.groupe;
+      if (e.format === "reguliere") {
+        const rg = e.regle || {}, td = tr.querySelector(".regle-g");
+        const choix = (cle, valeurs, cour) => {
+          const s2 = document.createElement("select");
+          s2.innerHTML = (cour ? "" : `<option value="">${TH("regle.a_choisir")}</option>`) +
+            valeurs.map((v) => `<option value="${v}"${cour === v ? " selected" : ""}>${TH("regle." + cle + "." + v)}</option>`).join("");
+          s2.title = T("regle." + cle);
+          s2.onchange = () => {
+            const v = s2.value; s2.value = cour || "";
+            if (!v) return;
+            operation("/api/emission/regle", { chaine: ch.chaine, groupe: e.groupe, [cle]: v },
+              T("confirmer.regle", { e: e.groupe, r: T("regle." + cle) + " : " + T("regle." + cle + "." + v) }));
+          };
+          return s2;
+        };
+        td.append(html(`<span class="muted">${TH("regle.bumpers")} </span>`), choix("bumpers", ["pause", "emission", "aucun"], rg.bumpers));
+        if (rg.generique) td.append(html(` <span class="muted">${TH("regle.generique")} </span>`), choix("generique", ["emission", "pause"], rg.generique));
+      }
       const s = tr.querySelector("select");
       s.onchange = () => {
         const v = s.value;
@@ -1347,28 +1427,48 @@ async function afficherGestion() {
       te.appendChild(tr);
     }
     const tb = d.querySelector("tbody");
+    // Une section par émission (films à la fin) ; dans chacune, ordre des validations (serveur)
+    const parGroupe = new Map();
     for (const r of ch.revisions) {
+      const g2 = r.groupe || ""; if (!parGroupe.has(g2)) parGroupe.set(g2, []);
+      parGroupe.get(g2).push(r);
+    }
+    const groupes = [...parGroupe.keys()].sort((a, b) => (a === "films") - (b === "films") || a.localeCompare(b));
+    for (const g2 of groupes) {
+      const te2 = document.createElement("tr"); te2.className = "groupe";
+      te2.innerHTML = `<td colspan="6"></td>`; te2.firstChild.textContent = nomGroupe(g2) || "—";
+      tb.appendChild(te2);
+      for (const r of parGroupe.get(g2)) tb.appendChild(ligneRevision(r));
+    }
+    function ligneRevision(r) {
       const tr = document.createElement("tr"); if (r.etat !== "active") tr.className = "retiree";
-      tr.innerHTML = `<td></td><td></td><td>${r.integree_le || "—"}</td>
+      tr.innerHTML = `<td></td><td class="nombre">${r.integree_le || "—"}</td>
         <td>${r.limites ? `${r.exactes}/${r.limites}` : "—"}</td>
+        <td class="nombre">${r.temps ? `${Math.floor(r.temps.s / 60)}:${String(r.temps.s % 60).padStart(2, "0")} · ${r.temps.pct} %` : "—"}</td>
         <td>${TH("gestion.rev.etat." + r.etat, null, r.etat)}${r.retiree_le ? " " + TH("gestion.rev.le", { d: r.retiree_le }) : ""}</td><td class="actions"></td>`;
-      tr.children[0].textContent = r.nom; tr.children[1].textContent = nomGroupe(r.groupe || "");
+      tr.children[0].textContent = r.nom;
       const a = tr.querySelector(".actions");
       if (r.video) { const o = bouton(T("gestion.ouvrir"), () => ouvrir(r.nom)); a.append(o); }
       a.append(r.etat === "active"
         ? bouton(T("gestion.retirer"), () => operation("/api/revision/retirer", { nom: r.nom }, T("confirmer.retirer", { n: r.nom, c: ch.chaine })))
         : bouton(T("gestion.remettre"), () => operation("/api/revision/remettre", { nom: r.nom }, T("confirmer.remettre", { n: r.nom, c: ch.chaine }))));
-      tb.appendChild(tr);
+      return tr;
     }
     const tr2 = d.querySelector(".reps tbody");
     if (!ch.reperes.length) tr2.innerHTML = `<tr><td class='muted'>${TH("gestion.reperes.aucun")}</td></tr>`;
     for (const r of ch.reperes) {
       const tr = document.createElement("tr"); if (r.etat !== "actif") tr.className = "retiree";
       const info = [T(r.type === "logo" ? "repere.logo" : (r.mode === "image" ? "repere.image" : "repere.son")),
-        r.duree_s ? T.nombre(r.duree_s) + " s" : "", r.role ? T("repere.role", { r: T("repere.role." + r.role, null, r.role) }) : "",
+        r.duree_s ? T.nombre(r.duree_s) + " s" : "", r.cadence ? T("repere.cadence", { c: T.nombre(r.cadence, 2) }) : "", r.role ? T("repere.role", { r: T("repere.role." + r.role, null, r.role) }) : "",
         r.serie ? T("repere.serie", { e: r.serie }) : "", r.serie_debut ? T("repere.serie_debut", { e: r.serie_debut }) : ""]
         .filter(Boolean).map(echap).join(" · ");
-      tr.innerHTML = `<td><b></b></td><td class="muted">${info}</td><td>${TH("gestion.rep.etat." + r.etat, null, r.etat)}</td><td class="actions"></td>`;
+      // dernière utilisation par la détection : l'usager juge si le repère sert encore
+      const u = r.utilisation;
+      let vu = "";
+      if (u && u.vu) vu = u.jours > u.seuil ? `<span class="ko">${TH("repere.vu_vieux", { n: u.jours, d: u.vu })}</span>` : TH("repere.vu", { d: u.vu });
+      else if (u) vu = u.suivi && u.suivi_jours > u.seuil ? `<span class="ko">${TH("repere.jamais_vu", { d: u.suivi })}</span>`
+        : `<span class="muted">${u.suivi ? TH("repere.pas_encore_vu", { d: u.suivi }) : TH("repere.pas_encore_suivi")}</span>`;
+      tr.innerHTML = `<td><b></b></td><td class="muted">${info}</td><td class="petit">${vu}</td><td>${TH("gestion.rep.etat." + r.etat, null, r.etat)}</td><td class="actions"></td>`;
       tr.querySelector("b").textContent = r.nom;
       tr.querySelector(".actions").append(r.etat === "actif"
         ? bouton(T("gestion.desactiver"), () => operation("/api/repere/desactiver", { fichier: r.fichier }, T("confirmer.desactiver", { n: r.nom, c: ch.chaine })))
@@ -1481,6 +1581,7 @@ async function operation(url, corps, question) {
     if (r.effaces) messageG(TH("gestion.menage.effaces", { n: r.effaces.length }) +
       (r.refuses.length ? " " + TH("gestion.menage.refuses", { l: r.refuses.join(", ") }) : ""), !!r.refuses.length);
     else if (r.change === false) messageG(TH("gestion.aucun_changement"));
+    else if (r.regle) messageG(TH("gestion.regle_enregistree"));
     else messageG(texteRecalcul(r));
   } catch (e) { messageG(TH("commun.refuse", { e: e.message }), true); }
   finally { document.body.classList.remove("occupe"); }
@@ -1508,6 +1609,93 @@ function ajouterNote(n) {
   const t = prompt(T("marque.note_invite", { n, t: fmt(t_de(n)) }));
   if (t && t.trim()) poster({ type: "note", debut: n, texte: t.trim() }, T("marque.note_enregistre"));
 }
+// ------------------------------------------------------------ test d'un candidat
+// Bouton « Tester » d'une marque : candidat_test.py fait à la suite ce que fait
+// l'assistant Claude (mesure, recherche, réglages, validation croisée), sans lui.
+let testCand = { etat: "aucun" }, minuterieTest = null;
+const testEnCours = () => ["attente", "en cours"].includes(testCand.etat);
+async function testerCandidat(m) {
+  if (!confirm(T("test.confirmer", { m: T("marque." + m.type), t: fmt(t_de(m.debut)) }))) return;
+  try { testCand = await api("/api/candidat/tester", { nom: etat.r.nom, id: m.id }); }
+  catch (e) { message(e.message, true); return; }
+  afficherTest(); remplirMarques(); suivreTest();
+}
+async function suivreTest() {
+  clearTimeout(minuterieTest);
+  try { testCand = await api("/api/candidat/test"); } catch (e) { return; }
+  afficherTest();
+  if (testEnCours()) minuterieTest = setTimeout(suivreTest, 5000);
+  else if (etat.r && etat.vue === "marques") remplirMarques();
+}
+const secTemps = (s) => fmt(s);
+const ecartTxt = (a, v) => { const x = a - v; return (x >= 0 ? "+" : "−") + T.nombre(Math.abs(x), 1) + " s"; };
+function afficherTest() {
+  const Z = $("#test-candidat");
+  if (!Z) return;
+  const t = testCand;
+  if (!t || t.etat === "aucun") { Z.hidden = true; return; }
+  Z.hidden = false;
+  const quoi = T("test.titre", { m: T("marque." + (t.type || "bumper")), e: echap(t.nom || "") });
+  const h = [`<h3 class="petit">${quoi}</h3>`];
+  if (testEnCours()) {
+    h.push(`<p>⟳ ${TH("test.etape." + (t.etape || "attente"), null, echap(t.etape || ""))}</p><p class="muted petit">${TH("test.duree")}</p>`);
+  } else if (t.etat === "echec") {
+    h.push(`<p class="ko">${TH("test.echec", { e: echap(t.echec || "") })}</p>`);
+  } else if (t.etat === "arret") {
+    const a = t.arret || {};
+    h.push(`<p class="ko">${T("test.arret." + a.cle, { e: echap(a.e || ""), r: echap(a.r || ""), n: a.n || 0 }, echap(a.cle || ""))}</p>`);
+  } else if (t.etat === "fini") {
+    const r = t.reglages || {};
+    const regl = [r.mode === "image" ? T("test.mode_image", { s: T.nombre(r.seuil_image, 3) }) : T("test.mode_son"),
+      T(r.role === "pauses" ? "test.role_pause" : "test.role_programme")];
+    if (r.serie) regl.push(T("test.serie", { e: echap(r.serie) }));
+    h.push(`<p class="petit">${T("test.reglages", { r: regl.join(" · "), n: echap(t.repere || "") })}</p>`);
+    h.push(`<p class="petit">${T("test.retrouve", { l: (t.retenus || []).map((x) => `${echap(x.enreg)} ${secTemps(x.t0)}`).join(" ; ") })}</p>`);
+    const c = t.cv || {};
+    if (c.verdict === "IMPOSSIBLE") h.push(`<p class="ko">${TH("test.cv_impossible")}</p>`);
+    else {
+      const lig = (c.lignes || []).filter((l) => l.service);
+      h.push(`<table class="petit test-cv"><thead><tr><th>${TH("test.col.chaine")}</th><th>${TH("test.col.exactes")}</th><th>${TH("test.col.sans_fuite")}</th></tr></thead><tbody>` +
+        lig.map((l) => {
+          const s = l.sans_avant && l.sans_apres ? `${l.sans_avant[0]}/${l.sans_avant[1]} ${l.sans_avant[2]}m ${l.sans_avant[3]}t → ${l.sans_apres[0]}/${l.sans_apres[1]} ${l.sans_apres[2]}m ${l.sans_apres[3]}t` : "—";
+          return `<tr><td>${echap(l.chaine)} <span class="muted">${echap(T("profil." + l.type, null, l.type))}</span></td><td>${l.avant[0]}/${l.avant[1]} → ${l.apres[0]}/${l.apres[1]}</td><td>${s}</td></tr>`;
+        }).join("") + `</tbody></table>`);
+      if ((c.modifies || []).length) h.push(`<p class="petit">${T("test.modifies", { l: c.modifies.map((x) =>
+          `${echap(x.enreg)} ${x.avant ? x.avant[0] + "/" + x.avant[1] : "?"} → ${x.apres ? x.apres[0] + "/" + x.apres[1] : "?"}`).join(" ; ") })}</p>`);
+      if ((t.bords || []).length) {
+        h.push(`<table class="petit test-cv"><thead><tr><th>${TH("test.col.enreg")}</th><th>${TH("test.col.debut_valide")}</th><th>${TH("test.col.avant")}</th><th>${TH("test.col.apres")}</th></tr></thead><tbody>` +
+          t.bords.map((b) => `<tr><td>${echap(b.enreg)}</td><td>${secTemps(b.valide[0])}</td><td>${ecartTxt(b.avant[0], b.valide[0])}</td><td>${ecartTxt(b.apres[0], b.valide[0])}</td></tr>`).join("") +
+          `</tbody></table>`);
+      }
+      const v = c.verdict === "RECUL" ? "test.verdict_recul" : t.gain ? "test.verdict_gain" : "test.verdict_sans_gain";
+      h.push(`<p><b>${TH(v)}</b></p>`);
+    }
+  }
+  if (t.installe) h.push(`<p class="ok">${TH("test.installe", { r: echap(t.repere || "") })}</p>`);
+  else if (t.ecarte) h.push(`<p class="muted">${TH("test.ecarte")}</p>`);
+  Z.innerHTML = h.join("");
+  if (!testEnCours() && !t.installe && !t.ecarte) {
+    const B = document.createElement("div"); B.className = "boutons";
+    if (t.etat === "fini" && (t.cv || {}).verdict === "aucun recul")
+      B.append(bouton(T("test.installer"), async () => {
+        if (!confirm(T("test.confirmer_installer", { r: t.repere }))) return;
+        try { testCand = await api("/api/candidat/installer", {}); afficherTest(); message(TH("test.installe", { r: echap(t.repere) })); }
+        catch (e) { message(e.message, true); }
+      }));
+    // déjà installé, ou règle de l'émission à choisir : rien à écarter
+    const cle = (t.arret || {}).cle || "";
+    if (t.etat === "fini" || (t.etat === "arret" && !["deja", "bumper_sans_regle", "bumper_aucun"].includes(cle)))
+      B.append(bouton(T("test.ecarter"), async () => {
+        try { testCand = await api("/api/candidat/ecarter", {}); afficherTest(); } catch (e) { message(e.message, true); }
+      }));
+    // Claude peut trancher ce que les règles laissent indécis
+    if (options.assistant && (t.etat === "echec" || ["nulle_part", "ambigu"].includes(cle)))
+      B.append(bouton(T("test.avec_claude"), () => pcLancer("candidats", t.nom, T("test.claude_precision", { c: t.clip || "" }))));
+    Z.append(B);
+  }
+}
+setTimeout(suivreTest, 800);
+
 function remplirMarques() {
   const L = $("#liste-marques");
   if (!etat.marques.length) { L.textContent = T("marques.aucune"); L.className = "muted petit"; return; }
@@ -1520,6 +1708,11 @@ function remplirMarques() {
     if (m.type === "note") det = "";
     d.innerHTML = `<span class="t">${fmt(t_de(m.debut))}</span><strong>${T("marque." + m.type)}</strong><span class="muted">${det}</span>`;
     if (m.type === "note") { const s = document.createElement("span"); s.textContent = "« " + m.texte + " »"; d.appendChild(s); }
+    if (["bumper", "generique", "identifiant"].includes(m.type) && m.fichier_url) {
+      const b = bouton(T("test.bouton"), () => testerCandidat(m), !testEnCours());
+      b.className = "tester"; b.title = T("test.bouton_titre");
+      d.appendChild(b);
+    }
     const x = document.createElement("button"); x.className = "x"; x.title = T("gestion.supprimer_bouton"); x.textContent = "×";
     x.onclick = async () => {
       if (!confirm(T("marque.confirmer_supprimer", { m: T("marque." + m.type), t: fmt(t_de(m.debut)) }))) return;

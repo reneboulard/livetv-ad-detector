@@ -170,7 +170,9 @@ def proposition(nom):
             "a_verifier": mc if os.path.exists(mc) else None,
             "integre": bool(integre), "video": video,
             "dossier_existe": os.path.isdir(os.path.dirname(dest)),
-            "existe": os.path.exists(dest), "profil": PROFIL_DEFAUT if videoredo_actif() else FFMPEG + ":" + export_ffmpeg.resoudre()[0],
+            "grille": bool(images.grille.filtre(r["fps"])),
+            "existe": os.path.exists(dest),
+            "profil": PROFIL_DEFAUT if videoredo_actif() and not images.grille.filtre(r["fps"]) else FFMPEG + ":" + export_ffmpeg.resoudre()[0],
             "profil_ffmpeg": FFMPEG + ":" + export_ffmpeg.resoudre()[0],
             "videoredo_ouvert": videoredo_ouvert(),
             "fichiers_original": [os.path.basename(p) for p in fichiers_original(video)],
@@ -402,6 +404,9 @@ def lancer(nom, destination, profil, creer_dossier=False):
     ff = _est_ffmpeg(profil)
     if ff:
         export_ffmpeg.resoudre(_nom_ffmpeg(profil))       # profil inconnu : refusé tout de suite
+    if not ff and p["grille"]:
+        raise ValueError("cette émission est à 24 images/s : VideoReDo ne la lit pas bien, "
+                         "choisissez un profil ffmpeg")
     if not ff and not videoredo_actif():
         raise ValueError("VideoReDo est désactivé : choisissez un profil ffmpeg")
     if ff and not destination.strip().strip('"').lower().endswith((".mp4", ".mkv")):

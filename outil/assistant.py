@@ -378,7 +378,9 @@ TACHES = {
     "candidats": """Tâche « Tester les candidats » (panneau Claude de l'outil de validation).
 
 Outil à utiliser pour tout : "<PYTHON>" <PROJET>\\outil\\assistant_outils.py <commande>
-(une commande par appel ; pour « cv », donne au moins 600000 ms de délai à l'outil de commande).
+(une commande par appel ; pour « cv », donne 600000 ms de délai à l'outil de commande ; s'il dépasse
+ce délai et continue en arrière-plan, attends puis lis {travail}\\cv_resultat.txt :
+même résultat, fini quand la ligne VERDICT y est).
 
 1. `candidats` : liste les marques. Ne traite que les NOUVEAU. S'il n'y en a aucun, dis-le en une phrase et arrête.
 2. `preparer` (une fois).

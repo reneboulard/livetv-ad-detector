@@ -37,6 +37,7 @@ AFF_L = 480                # largeur des images affichées
 
 import sys as _s
 _s.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import grille  # noqa: E402
 import reglages  # noqa: E402
 FFMPEG = reglages.ffmpeg()
 
@@ -69,9 +70,9 @@ def _decoder(video, a, nb, fps, tmp, largeur):
     for f in glob.glob(os.path.join(tmp, "*.jpg")):
         os.remove(f)
     cmd = [FFMPEG, "-hide_banner", "-loglevel", "error",
-           "-ss", f"{max(0.0, a / fps):.6f}", "-i", video,
+           "-ss", f"{max(0.0, a / fps):.6f}", *grille.entree(fps), "-i", video,
            "-filter_complex",
-           f"[0:v:0]split=2[g][c];"
+           f"[0:v:0]{grille.filtre(fps)}split=2[g][c];"
            f"[g]scale={W}:{H}:flags=fast_bilinear,format=gray[go];"
            f"[c]scale={largeur}:-2[co]",
            "-map", "[go]", "-frames:v", str(nb), "-vsync", "passthrough",
@@ -89,12 +90,12 @@ def _decoder(video, a, nb, fps, tmp, largeur):
     return m, jpg[:n]
 
 
-def _concorder(mean, m, centre):
+def _concorder(mean, m, centre, partout=False):
     """Positions s (n° de la 1re image décodée) où m concorde exactement
-    avec mean[s:s+len(m)], cherchées autour de `centre`."""
+    avec mean[s:s+len(m)], cherchées autour de `centre`, ou `partout`."""
     n, n_tot = len(m), len(mean)
-    lo = max(0, centre - RECHERCHE)
-    hi = min(n_tot - n, centre + RECHERCHE)
+    lo = 0 if partout else max(0, centre - RECHERCHE)
+    hi = n_tot - n if partout else min(n_tot - n, centre + RECHERCHE)
     if hi < lo:
         return []
     # Premier filtre vectorisé sur la 1re image, puis vérification complète
@@ -103,6 +104,17 @@ def _concorder(mean, m, centre):
     return [int(s) for s in cand
             if np.abs(np.asarray(mean[s:s + n], np.float32) - m).max()
             <= TOL]
+
+
+def _decalage_lointain(video, mean, m, a, debut):
+    """Images perdues (mauvaise réception) : le n° et le temps s'écartent de plus que
+    RECHERCHE. Cherche m dans tout l'enregistrement ; concordance unique : décalage
+    retenu, True. Il reste à décoder de nouveau, au bon endroit."""
+    loin = _concorder(mean, m, 0, partout=True)
+    if len(loin) != 1:
+        return False
+    _apprendre(video, debut, loin[0] - a)
+    return True
 
 
 def extraire(video, mean, fps, debut, fin, dossier, largeur=AFF_L):
@@ -145,6 +157,11 @@ def extraire(video, mean, fps, debut, fin, dossier, largeur=AFF_L):
                 nb += 2 * marge
                 continue
             if not sols:
+                if essai < ESSAIS and _decalage_lointain(video, mean, m, a, debut):
+                    o = _prevu(video, debut)
+                    a = max(0, debut - marge - o)
+                    nb = (fin - debut + 1) + 2 * marge
+                    continue
                 raise Introuvable(
                     f"aucune concordance exacte près de l'image {debut}")
             premier = sols[0]
@@ -198,9 +215,9 @@ def extraire_clip(video, mean, fps, debut, fin, sortie):
             if os.path.exists(inter):
                 os.remove(inter)
             cmd = [FFMPEG, "-hide_banner", "-loglevel", "error",
-                   "-ss", f"{max(0.0, a / fps):.6f}", "-i", video,
+                   "-ss", f"{max(0.0, a / fps):.6f}", *grille.entree(fps), "-i", video,
                    "-filter_complex",
-                   f"[0:v:0]split=2[g][c];"
+                   f"[0:v:0]{grille.filtre(fps)}split=2[g][c];"
                    f"[g]scale={W}:{H}:flags=fast_bilinear,format=gray[go]",
                    "-map", "[go]", "-frames:v", str(nb), "-vsync", "passthrough",
                    "-f", "rawvideo", "pipe:1",
@@ -215,6 +232,10 @@ def extraire_clip(video, mean, fps, debut, fin, sortie):
                 continue
             m = g[:n * W * H].reshape(n, -1).mean(1).astype(np.float32)
             sols = _concorder(mean, m, a + _prevu(video, debut))
+            if not sols and _decalage_lointain(video, mean, m, a, debut):
+                a = max(0, debut - marge - _prevu(video, debut))
+                nb = (fin - debut + 1) + 2 * marge
+                continue
             if len(sols) != 1:
                 a, nb = max(0, a - marge), nb + 2 * marge
                 continue

@@ -18,12 +18,17 @@ API :
   POST /api/enregistrer {nom, pauses}     écrit le .VPrj validé et le .edl
   POST /api/marque {nom, type, debut, fin|rect|texte}
   POST /api/marque/supprimer {nom, id}
+  POST /api/candidat/tester {nom, id}    test automatique d'une marque comme repère (candidat_test.py)
+  GET  /api/candidat/test                état et résultat du dernier test
+  POST /api/candidat/installer | ecarter {raison}  suite du test
   GET  /api/gestion                       révisions, profils, repères, ménage
   GET  /api/copie?nom=                   copie sans pubs du détecteur (fenêtre de validation)
   GET  /api/copies                       file des copies à refaire
-  POST /api/valider {nom, format, special, copie}  intègre la validation (format de l'émission :
-                                          « reguliere » / « unique » ; épisode spécial)
+  POST /api/valider {nom, format, special, copie, bumpers, generique}  intègre la validation
+                                          (format de l'émission : « reguliere » / « unique » ;
+                                          épisode spécial ; règle des bumpers et du générique)
   POST /api/emission/format {chaine, groupe, format}   format d'une émission (Gestion)
+  POST /api/emission/regle {chaine, groupe, bumpers, generique}  règle de validation (Gestion)
   POST /api/emission/special {nom, special}            épisode spécial ou non
   POST /api/revision/retirer|remettre {nom}
   POST /api/repere/desactiver|activer {fichier}
@@ -74,11 +79,13 @@ import acces
 import api_externe
 import config_emby
 import assistant
+import candidat_test
 import donnees
 import edition
 import exporter
 import gestion
 import recalcul
+import progression
 import coupure
 import reparer
 import langues          # dossier du code déjà dans sys.path (donnees)
@@ -395,6 +402,8 @@ class Gestion(BaseHTTPRequestHandler):
                 return self._json(recalcul.etat())
             if u.path == "/api/copies":
                 return self._json(coupure.etat_file())
+            if u.path == "/api/candidat/test":
+                return self._json(candidat_test.etat())
             if u.path == "/api/copie":
                 meta = donnees._json(os.path.join(donnees.matin.MES, q["nom"] + ".json"))
                 return self._json({"copie": coupure.etat_copie(
@@ -440,6 +449,8 @@ class Gestion(BaseHTTPRequestHandler):
             if u.path == "/api/enreg":
                 r = donnees.public(donnees.charger(q["nom"]))
                 r["marques"] = _marques_pub(q["nom"])
+                em = r.get("emission") or {}
+                em["generique_identifie"] = edition.generique_identifie(r.get("chaine"), em.get("groupe"))
                 r["repare"] = reparer.fiche_courte(r.get("video"))
                 return self._json(r)
             if u.path == "/api/bande":
@@ -501,11 +512,20 @@ class Gestion(BaseHTTPRequestHandler):
                 return self._json(_pub(q["nom"], m))
             if u.path == "/api/marque/supprimer":
                 return self._json(edition.supprimer_marque(q["nom"], q["id"]))
+            if u.path == "/api/candidat/tester":
+                return self._json(candidat_test.demarrer(q["nom"], q["id"]))
+            if u.path == "/api/candidat/installer":
+                return self._json(candidat_test.installer())
+            if u.path == "/api/candidat/ecarter":
+                return self._json(candidat_test.ecarter(q.get("raison", "")))
             if u.path == "/api/valider":
                 return self._json(gestion.integrer(q["nom"], q.get("format"), q.get("special"),
-                                                   q.get("copie")))
+                                                   q.get("copie"), q.get("bumpers"), q.get("generique")))
             if u.path == "/api/emission/format":
                 return self._json(gestion.regler_emission(q["chaine"], q["groupe"], q["format"]))
+            if u.path == "/api/emission/regle":
+                return self._json(gestion.regler_regle(q["chaine"], q["groupe"], q.get("bumpers"),
+                                                       q.get("generique")))
             if u.path == "/api/emission/special":
                 return self._json(gestion.regler_special(q["nom"], bool(q.get("special"))))
             if u.path == "/api/revision/retirer":
@@ -604,6 +624,24 @@ def _marques_pub(nom):
     return [_pub(nom, m) for m in edition.marques(nom)]
 
 
+REPRISE_S = 120        # vérification des demandes interrompues (s)
+
+
+def _reprise_demandes():
+    """Reprend une analyse interrompue (Emby redémarré pendant son
+    post-traitement, machine éteinte) sans attendre le prochain enregistrement :
+    au démarrage de l'outil, puis toutes les REPRISE_S secondes."""
+    import time
+    import postprocess
+    while True:
+        try:
+            if postprocess.relancer_interrompues():
+                print("Demande interrompue : traitement relancé", flush=True)
+        except Exception as ex:
+            print(f"Reprise des demandes impossible : {ex}", flush=True)
+        time.sleep(REPRISE_S)
+
+
 def _menage_originaux():
     """Originaux mis de côté par la réparation QSF (voir reparer.menage), et
     dossier « à effacer » s'il y en a un."""
@@ -689,7 +727,9 @@ def main():
     port = int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].isdigit() else reglages.get("port")
     donnees.nettoyer_cache()
     threading.Thread(target=_menage_originaux, daemon=True).start()
+    threading.Thread(target=_reprise_demandes, daemon=True).start()
     recalcul.assurer()          # recalcul resté en attente (redémarrage)
+    progression.assurer()       # validations d'avant : notes « sans apprentissage »
     srv = ThreadingHTTPServer((ecoute, port), Gestion)
     if SECU["tls"]:
         import ssl
