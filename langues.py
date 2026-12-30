@@ -163,6 +163,14 @@ def j_systeme(cle, **params):
 #   suffixe est recollé tel quel (détails techniques, stderr…).
 # Un message absent de la table ressort tel quel : rien ne casse.
 ERREURS = [
+    # --- test automatique d'un candidat (candidat_test.py)
+    ("un test de candidat est déjà en cours", "", "err.candidat_en_cours", ""),
+    ("marque introuvable", "", "err.candidat_marque", ""),
+    ("cette marque n'a pas de clip à tester", "", "err.candidat_sans_clip", ""),
+    ("aucun test réussi à installer", "", "err.candidat_rien_a_installer", ""),
+    ("déjà installé", "", "err.candidat_deja_installe", ""),
+    ("repère testé introuvable : refaites le test", "", "err.candidat_refaire", ""),
+    ("aucun test terminé", "", "err.candidat_aucun_test", ""),
     # --- export, destination, fichiers
     ("un export est en cours : attendez qu'il soit terminé", "", "err.export_attendre_termine", ""),
     ("un export est en cours : attendez la fin", "", "err.export_attendre_fin", ""),
@@ -173,6 +181,8 @@ ERREURS = [
     ("vidéo introuvable", "", "err.video_introuvable", ""),
     ("enregistrez d'abord les pauses : il n'y a pas de .VPrj validé", "", "err.enregistrer_d_abord", ""),
     ("VideoReDo est désactivé : choisissez un profil ffmpeg", "", "err.videoredo_desactive", ""),
+    ("cette émission est à 24 images/s : VideoReDo ne la lit pas bien, choisissez un profil ffmpeg", "",
+     "err.videoredo_grille", ""),
     ("avec ffmpeg, la destination doit finir par .mp4 ou .mkv", "", "err.ext_ffmpeg", ""),
     ("VideoReDo est ouvert : fermez-le avant d'exporter (l'automatisation pourrait le fermer sans sauvegarder)",
      "", "err.videoredo_ouvert_export", ""),
@@ -314,10 +324,12 @@ ERREURS = [
     ("clip : fichier intermédiaire incomplet", "", "err.clip_incomplet", ""),
     # --- raisons d'une pause suspecte (fixes)
     ("aucune pub déjà entendue", "", "suspecte.aucune_pub", ""),
+    ("aucune vraie limite aux deux bouts selon Claude", "", "suspecte.claude", ""),
     # --- raisons du rognage du .edl (detect.rogner_edl)
     ("limite douteuse", "", "rognage.douteuse", ""),
     ("finit après le début habituel du programme", "", "rognage.apres_debut", ""),
     ("commence avant la fin habituelle du programme", "", "rognage.avant_fin", ""),
+    ("commence avant l'heure de fin prévue, sans confirmation", "", "rognage.avant_fin_prevue", ""),
 ]
 
 # Messages à plusieurs valeurs : motif (groupes nommés) -> clé. Les noms des

@@ -52,7 +52,8 @@ chaîne : tout s'apprend à partir de **vos** enregistrements validés.
   durée des pauses).
 
 Tout se passe sur votre machine : rien n'est envoyé ailleurs (sauf, si vous
-l'activez, l'[assistant Claude](#assistant-claude-facultatif)).
+l'activez, l'[assistant Claude](#assistant-claude-facultatif) ou
+l'[aide de Claude à la détection](#aide-de-claude-à-la-détection-facultative)).
 
 ## Faut-il valider ?
 
@@ -108,6 +109,19 @@ la mesure prend environ 1 minute sur un processeur de bureau récent (12 cœurs)
 7 à 8 minutes sur un petit processeur à 4 cœurs ; une copie sans pubs, de
 quelques minutes (carte graphique ou processeur rapide) à une demi-heure.
 
+Sous le minimum, ça fonctionne, avec des réserves. Essayé sur un Raspberry Pi 5
+(4 cœurs ARM 64 bits, 4 Go, Raspberry Pi OS / Debian 12, avec Emby) : mesure
+d'une heure en 4 à 5 minutes (H.264 720p30) ou 7 à 8 minutes (720p59,94),
+0,4 à 0,5 Go par analyse. Réserves :
+
+- une chose à la fois : si Emby transcode en logiciel pendant une analyse, les
+  deux se disputent les 4 cœurs ; l'analyse ralentit et la lecture peut
+  saccader. Préférez la lecture directe (par exemple un tuner qui livre déjà du
+  H.264 que vos lecteurs lisent tel quel) ;
+- pas d'encodeur H.264 matériel : évitez l'export et la copie sans pubs, qui
+  réencodent toute la vidéo ; la [copie à chapitres](#copie-à-chapitres), sans
+  réencodage, convient.
+
 ## Où trouver les versions
 
 Les versions sont publiées sur GitHub, sans compte ni invitation :
@@ -115,6 +129,17 @@ Les versions sont publiées sur GitHub, sans compte ni invitation :
 Chaque version y a l'archive du code `detecteur-<version>.tar.gz`,
 `SHA256SUMS`, sa signature `SHA256SUMS.sig` et la clé publique `signataires` :
 téléchargez les quatre dans un même dossier.
+
+Une version marquée **« Pre-release »** est une version d'essai, signée de la
+même façon : les mises à jour (`--update`, `-Update`) ne la prennent jamais
+d'elles-mêmes. Pour l'essayer, donnez son étiquette (`--version
+v2026.12.21-abc1234`, `-Version …`) ; une mise à jour sans `--version`
+ramène ensuite à la dernière version officielle.
+
+Les versions d'essai sont dans la
+[liste de toutes les versions](https://github.com/reneboulard/livetv-ad-detector/releases).
+Elles contiennent les derniers correctifs, en cours de validation avant la
+prochaine version officielle.
 
 L'empreinte de la clé de `signataires` doit être celle-ci : c'est elle qui
 prouve que les fichiers viennent bien de l'auteur.
@@ -333,7 +358,8 @@ sudo sh /opt/detecteur/installation/ubuntu.sh --desinstaller
 Retire le service `detecteur` (seulement s'il lance ce dossier) et le code ; les
 données (`/var/lib/detecteur`) ne sont effacées qu'après confirmation. Copiez
 d'abord le script ailleurs si vous voulez le garder : il est dans le dossier
-retiré. Emby n'est pas modifié : videz vous-même son post-traitement. Les `.edl`
+retiré. Vos propres scripts (dossier `scripts`) sont copiés dans les données,
+`scripts-sauvegardes-<date>`, avant le retrait du code. Emby n'est pas modifié : videz vous-même son post-traitement. Les `.edl`
 déjà écrits restent à côté des vidéos.
 
 ### Ubuntu : ce que fait le script, étape par étape
@@ -355,7 +381,7 @@ déjà écrits restent à côté des vidéos.
    marche, mais des mesures prises avec deux ffmpeg différents peuvent différer
    un peu. Vérification : `/opt/detecteur/bin/ffmpeg -version`.
 6. **Environnement Python** : `python3 -m venv /opt/detecteur/.venv`, puis
-   `pip install -r requirements.txt` (numpy) ; avec `--assistant`, aussi
+   `pip install -r requirements.txt` (numpy, Pillow) ; avec `--assistant`, aussi
    `claude-agent-sdk`.
 7. **Données et réglages** : `/var/lib/detecteur` donné à l'utilisateur du
    service ; **`/opt/detecteur/config.json`** (avec le code, pas avec les
@@ -490,6 +516,14 @@ ancienne version remise si l'installation ou son bilan échoue. `-Check`,
 `-Force`, `-Version <étiquette>`, mêmes codes de sortie. Journal :
 `C:\ProgramData\Detecteur\journaux\mise-a-jour.log`.
 
+**« L'outil travaille … pythonw.exe » alors qu'il ne fait rien** : défaut des
+versions du 18 et du 19 décembre 2026, corrigé depuis. Arrêtez l'outil, puis
+relancez la mise à jour ; elle le redémarre à la fin :
+
+```powershell
+Stop-ScheduledTask "Détecteur de publicités - outil web"
+```
+
 **Un détecteur déjà en place** : avant d'installer, le script cherche un autre
 détecteur sur la machine (outil ou traitement du détecteur lancé d'ailleurs,
 port de l'outil déjà pris) et s'arrête en le nommant : vérifiez d'être sur la
@@ -506,7 +540,9 @@ powershell -ExecutionPolicy Bypass -File installation\windows.ps1 -Desinstaller
 Retire la tâche planifiée (seulement si elle lance ce dossier), l'outil en
 marche, la règle du pare-feu et le code (`C:\Program Files\Detecteur`) ; les
 données (`C:\ProgramData\Detecteur`) ne sont effacées qu'après confirmation.
-Avec `-Dossier` et `-Donnees` si vous les aviez changés. Emby n'est pas
+Avec `-Dossier` et `-Donnees` si vous les aviez changés. Vos propres scripts
+(dossier `scripts`) sont copiés dans les données, `scripts-sauvegardes-<date>`,
+avant le retrait du code. Emby n'est pas
 modifié : videz vous-même son post-traitement. Les `.edl` déjà écrits restent.
 
 ### Windows : ce que fait le script, étape par étape
@@ -526,7 +562,7 @@ modifié : videz vous-même son post-traitement. Les `.edl` déjà écrits reste
    l'utiliser ; sinon l'export se fait par ffmpeg.
 4. **Code** copié dans `C:\Program Files\Detecteur` (`robocopy`).
 5. **Environnement Python** : `python -m venv .venv`, puis
-   `pip install -r requirements.txt` (numpy) ; avec `-Assistant`, aussi
+   `pip install -r requirements.txt` (numpy, Pillow) ; avec `-Assistant`, aussi
    `claude-agent-sdk`. Le Python lancé par Emby est celui de `.venv` : il voit
    numpy quel que soit le compte d'Emby.
 6. **Données et réglages** : `C:\ProgramData\Detecteur`, modifiable par le
@@ -1016,6 +1052,241 @@ docker compose -f docker-compose.emby.yml up -d --build
 - Un plugin d'Emby s'installe de la même façon dans le conteneur : fichier `.dll`
   dans `/config/plugins`, puis redémarrage.
 
+<!-- page: installation/claude | Installation / Connecter Claude -->
+
+## Connecter Claude (facultatif)
+
+**Le détecteur fonctionne sans Claude.** Cette page sert à activer, au choix :
+
+| Ce que vous activez | Ce que ça fait | Réglage |
+|---|---|---|
+| [Aide de Claude à la détection](#aide-de-claude-à-la-détection-facultative) | relit les limites incertaines après chaque enregistrement | `claude_detection` |
+| [Assistant Claude](#assistant-claude-facultatif) | bouton « ✦ Claude » de l'outil | `assistant` |
+
+Avant de commencer, lisez ce que l'aide
+[rapporte et coûte](#aide-de-claude-à-la-détection-facultative).
+
+### Abonnement ou clé API
+
+| | Abonnement Claude | Clé API |
+|---|---|---|
+| Pour qui | votre machine, votre usage | pas d'abonnement, ou installation utilisée par d'autres |
+| Paiement | compte dans les limites de l'abonnement | chaque question est facturée |
+| Où l'obtenir | jeton de `claude setup-token`, ou connexion `/login` (Windows) | console d'Anthropic |
+| Variable | `CLAUDE_CODE_OAUTH_TOKEN` | `ANTHROPIC_API_KEY` |
+
+- **Jamais les deux à la fois** : la clé API l'emporte, et chaque question est
+  alors facturée.
+- L'abonnement d'une personne ne doit pas servir aux autres : une installation
+  utilisée par plusieurs personnes doit avoir sa clé API.
+- Le jeton et la clé sont des **secrets** : ne les mettez ni dans un message, ni
+  dans une capture d'écran, ni dans une demande sur GitHub.
+
+**Obtenir un jeton d'abonnement** (Pro, Max ou autre abonnement payant), sur
+n'importe quel ordinateur, même sans écran :
+
+1. Installer [Claude Code](https://code.claude.com/docs/en/setup).
+2. Dans un terminal :
+
+   ```sh
+   claude setup-token
+   ```
+
+3. Le navigateur s'ouvre : connectez-vous à votre compte Claude et autorisez
+   l'accès. Sur une machine sans écran, copiez le lien affiché dans le terminal
+   et ouvrez-le dans le navigateur d'un autre ordinateur.
+4. Copiez le jeton affiché dans le terminal. Il n'est enregistré nulle part et
+   vaut un an ; il faudra alors en refaire un.
+
+Le jeton n'est lié à aucune machine. Faites-en un par installation : dans votre
+compte Claude, la liste des appareils connectés montre chaque « Jeton Claude
+Code », et vous pourrez en révoquer un sans toucher aux autres.
+
+**Obtenir une clé API** : créez-la dans la
+[console d'Anthropic](https://console.anthropic.com/), et fixez-y un plafond de
+dépenses.
+
+### Claude sous Ubuntu
+
+Pour l'installation directe, avec Emby installé par son paquet (service
+`emby-server`).
+
+1. **Module de Claude**, sauf si l'installation a été faite avec `--assistant` :
+
+   ```sh
+   sudo /opt/detecteur/.venv/bin/pip install claude-agent-sdk
+   ```
+
+2. **Fichier du secret** :
+
+   ```sh
+   sudo nano /etc/detecteur.env
+   ```
+
+   Avec un abonnement :
+
+   ```
+   CLAUDE_CODE_OAUTH_TOKEN=votre jeton
+   DETECTEUR_CLAUDE_DETECTION=true
+   ```
+
+   Ou avec une clé API :
+
+   ```
+   ANTHROPIC_API_KEY=votre clé
+   DETECTEUR_CLAUDE_DETECTION=true
+   ```
+
+   Le nom, le `=` et la valeur sont sur la même ligne, sans espace autour du `=`
+   ni guillemets. La deuxième ligne active l'aide à la détection. Puis :
+
+   ```sh
+   sudo chmod 600 /etc/detecteur.env
+   ```
+
+3. **Essai de la connexion**, avec le compte et le fichier que la détection
+   emploiera. Réponse attendue : `OK`.
+
+   ```sh
+   sudo systemd-run --pipe --wait --uid=emby -p EnvironmentFile=/etc/detecteur.env --setenv=HOME=/var/lib/detecteur sh -c '/opt/detecteur/.venv/lib/python3*/site-packages/claude_agent_sdk/_bundled/claude -p "Réponds seulement OK" --model opus'
+   ```
+
+4. **Donner ce fichier à Emby** : c'est Emby qui lance la détection, et sans cette
+   étape Claude n'est jamais consulté.
+
+   ```sh
+   sudo systemctl edit emby-server
+   ```
+
+   Ajoutez ces deux lignes à l'endroit indiqué par l'éditeur. Elles restent en
+   place après une mise à jour d'Emby.
+
+   ```
+   [Service]
+   EnvironmentFile=-/etc/detecteur.env
+   ```
+
+5. **Redémarrer**, quand rien n'est en lecture ni en enregistrement :
+
+   ```sh
+   sudo systemctl restart emby-server detecteur
+   ```
+
+6. **Vérifier qu'Emby a reçu les deux lignes**, sans les afficher. Réponse
+   attendue : `2`.
+
+   ```sh
+   sudo sh -c 'tr "\0" "\n" < /proc/$(systemctl show -p MainPID --value emby-server)/environ | grep -c -E "^(ANTHROPIC_API_KEY|CLAUDE_CODE_OAUTH_TOKEN|DETECTEUR_CLAUDE_DETECTION)="'
+   ```
+
+7. **Bouton « ✦ Claude »** (facultatif) : `"assistant": true` dans
+   `/opt/detecteur/config.json`, puis `sudo systemctl restart detecteur`.
+
+### Claude sous Windows
+
+Pour l'installation directe, avec un abonnement.
+
+1. **Module de Claude**, sauf si l'installation a été faite avec `-Assistant`.
+   Dans PowerShell en administrateur :
+
+   ```powershell
+   & "C:\Program Files\Detecteur\.venv\Scripts\python.exe" -m pip install claude-agent-sdk
+   ```
+
+2. **Connexion**, avec le compte Windows **qui fait tourner Emby** : c'est Emby
+   qui lance la détection. Installez
+   [Claude Code](https://code.claude.com/docs/en/setup), puis au choix :
+   - **Jeton** (vaut un an) : dans le menu Démarrer, ouvrez « Modifier les
+     variables d'environnement pour votre compte » et créez la variable
+     `CLAUDE_CODE_OAUTH_TOKEN`, avec votre
+     [jeton d'abonnement](#abonnement-ou-clé-api) comme valeur. Quittez ensuite
+     Emby et relancez-le, quand rien n'est en lecture ni en enregistrement : il
+     ne lit la variable qu'à son démarrage.
+   - **`/login`** : lancez `claude`, puis `/login`.
+
+   Avec les deux, le jeton l'emporte.
+3. **Essai**, dans une nouvelle fenêtre PowerShell. Réponse attendue : `OK`.
+
+   ```powershell
+   claude -p "Réponds seulement OK" --model opus
+   ```
+
+4. **Activer** : dans `config.json`, `"claude_detection": true` pour l'aide à la
+   détection, `"assistant": true` pour le bouton « ✦ Claude ». Relancez ensuite
+   l'outil.
+
+La connexion par `/login` finit par expirer. L'essai de l'étape 3 affiche un
+avertissement avec la date quand elle approche : refaites alors `/login`.
+
+### Claude avec Docker
+
+1. Dans `docker/.env`, une seule des deux connexions :
+
+   ```
+   ASSISTANT=1
+   CLAUDE_DETECTION=oui
+   CLAUDE_CODE_OAUTH_TOKEN=votre jeton
+   ```
+
+   Avec une clé API, remplacez la dernière ligne par `ANTHROPIC_API_KEY=votre clé`.
+   Gardez ce fichier lisible par vous seul (`chmod 600 .env`).
+
+2. Reconstruire l'image (`ASSISTANT=1` y ajoute le module de Claude) et
+   redémarrer le conteneur, dans le dossier `docker/` :
+
+   ```sh
+   docker compose up -d --build
+   ```
+
+### Planches d'exemples
+
+Claude juge mieux quand il voit un épisode déjà validé. Sa planche d'images est
+faite à chaque « ✓ Valider », tant que la vidéo existe. Pour les enregistrements
+déjà validés dont la vidéo existe encore, sous Ubuntu :
+
+```sh
+cd /opt/detecteur && sudo -u emby env HOME=/var/lib/detecteur .venv/bin/python aide_claude.py exemples
+```
+
+Sous Windows, dans le dossier du code :
+
+```powershell
+.venv\Scripts\python.exe aide_claude.py exemples
+```
+
+« rien » à côté d'un enregistrement n'est pas une erreur : sa vidéo n'existe plus,
+ou il n'a aucune pause au milieu de l'émission. Cette commande n'interroge pas
+Claude.
+
+### Vérifier après un enregistrement
+
+Le journal du jour contient des lignes « Claude », par exemple :
+
+```
+Claude : 4 limites douteuses soumises (exemples : Mon émission S01E03)
+Claude : fin de pause 0:13:45.49 -> 0:13:48.49 (Bumper terminé, la scène commence)
+Claude : 3 limites déplacées en 87 s
+```
+
+Si toutes les limites sont sûres, une seule ligne le dit : « aucune limite
+douteuse, aucune question posée ».
+
+| Ce que vous voyez | Quoi faire |
+|---|---|
+| « Not logged in » | aucune connexion trouvée. Ubuntu : la clé ou le jeton est-il sur la même ligne que son nom ? Windows : avec le compte qui fait tourner Emby, vérifier la variable du jeton et relancer Emby, ou refaire `/login` |
+| « Invalid API key », « Invalid bearer token » ou « OAuth access token is invalid » | clé ou jeton mal copié, ou révoqué |
+| L'essai répond `OK`, mais jamais de ligne « Claude » au journal | Ubuntu : Emby n'a pas reçu le fichier (étapes 4 à 6). Windows : `claude_detection` dans `config.json` |
+| `1` au lieu de `2` à l'étape 6 sous Ubuntu | il manque `DETECTEUR_CLAUDE_DETECTION=true`, ou la ligne de la clé ou du jeton |
+| « clé API et jeton d'abonnement donnés tous les deux » (Docker) | n'en garder qu'un |
+
+**Sans connexion, sans crédit ou en cas d'erreur**, la détection se termine
+normalement, sans Claude.
+
+**Remplacer un jeton ou une clé** : mettez le nouveau, redémarrez, refaites
+l'essai, et seulement ensuite révoquez l'ancien. **Ne plus utiliser Claude** :
+`DETECTEUR_CLAUDE_DETECTION=false` (Ubuntu), `"claude_detection": false` (Windows)
+ou `CLAUDE_DETECTION=non` (Docker), puis redémarrer.
+
 <!-- page: utilisation/premiers-jours | Utilisation / Premiers jours -->
 
 ## Premiers jours
@@ -1024,7 +1295,11 @@ docker compose -f docker-compose.emby.yml up -d --build
    détecteur part de règles générales (logo, noirs, silences).
 2. Ouvrir la page, choisir un enregistrement, **corriger les pauses** image par
    image (touches `[` et `]` sur la première et la dernière image d'une pause),
-   puis **« ✓ Valider »**.
+   puis **« ✓ Valider »**. Validez chaque épisode d'une émission **de la même
+   façon** : le détecteur apprend de vos validations. À la première validation
+   d'une émission régulière, la fenêtre demande où vont ses bumpers (et son
+   générique d'ouverture, s'il a été marqué) ; cette règle est ensuite
+   rappelée à chaque validation de l'émission.
 3. Environ 30 minutes après la dernière validation d'une chaîne (au plus tard à
    17 h), son **profil est recalculé** en arrière-plan ; le haut de la page
    montre l'heure prévue, le bouton « Maintenant », puis le score avant et après.
@@ -1034,9 +1309,41 @@ docker compose -f docker-compose.emby.yml up -d --build
 5. **Marques** (onglet « 2. Marques ») : un bumper ou un habillage qui revient
    d'une pause à l'autre peut être marqué. Une marque est d'abord un
    *candidat* ; elle devient un repère (limites à l'image près) une fois testée
-   et installée, avec l'assistant Claude ([Assistant Claude](#assistant-claude-facultatif)) ou à la main. La plupart
+   et installée : bouton « Tester » de la marque, assistant Claude ([Assistant Claude](#assistant-claude-facultatif)) ou à la main
+   ([Exemples pas à pas](#exemples-pas-à-pas)). La plupart
    des bumpers n'en ont pas besoin : les empreintes sonores et les pubs déjà
    entendues s'apprennent toutes seules à partir des validations.
+
+### Voir si le détecteur apprend
+
+Après « ✓ Valider », l'outil indique les corrections que l'enregistrement
+demandait, puis celles qu'il aurait demandées **sans vos validations
+précédentes**. Une correction est une limite à déplacer, une pause manquée ou
+une pause en trop. Rien n'est affiché à la première validation d'une chaîne :
+rien n'est encore appris.
+
+« ⚙ Gestion » liste les enregistrements validés de chaque chaîne, **par
+émission** (films à la fin), du premier validé au dernier. Lisez une émission
+de haut en bas : si le détecteur apprend, les limites exactes montent et le
+temps en erreur descend.
+
+- **Détecteur à l'intégration** : limites (débuts et fins de pause) placées
+  exactement, sur le nombre de limites comparées.
+- **Erreur · temps juste** : pub manquée et émission prise pour de la pub, en
+  minutes:secondes, puis part de temps juste en %. Il distingue une erreur de
+  3 secondes d'une erreur de 30.
+
+Ces notes datent du jour de la validation. À savoir :
+
+- il faut 3 ou 4 épisodes d'une émission pour voir une tendance, et un recul
+  ponctuel est normal ;
+- les films sont tous différents : n'y cherchez pas une progression régulière ;
+- une seule limite très mal placée peut donner plusieurs minutes d'erreur.
+
+En tête de chaque chaîne, une ligne donne les corrections des 10 derniers
+enregistrements, avec et sans vos validations (conclusion à partir de 3).
+Pour ceux validés avant cette version, la comparaison est calculée au démarrage
+de l'outil, en arrière-plan.
 
 ### Analyser les enregistrements déjà sur le disque
 
@@ -1123,6 +1430,9 @@ valeurs par défaut des versions futures.
 - **En-tête d'un enregistrement**, trois lignes : la fiche (chaîne, cadence,
   durée, profil, logo, émission, état), la confiance des limites du détecteur
   et les pauses suspectes, puis les pubs déjà entendues.
+- **Zones grises de la ligne de temps** : les marges d'Emby, avant l'heure
+  prévue du début et après celle de la fin (absentes sans minuterie). Le
+  programme commence souvent un peu après l'heure prévue.
 - **Confiance d'une limite** : ● sûre, ◆ probable, ▲ douteuse (forme et
   couleur), d'après l'exactitude mesurée sur vos validations de la règle qui a
   posé la limite. « À vérifier suiv. » (touche `U`) va à la prochaine limite
@@ -1150,6 +1460,226 @@ détection, copies, recalcul) est écrit dans la langue du réglage ; avec `"aut
 dans celle du système, sinon en anglais. Les noms de fichiers, d'émissions, de
 chaînes, de repères et de profils y restent tels quels. Restent en français :
 les commandes en ligne (`acces.py`…) et leur aide.
+
+<!-- page: utilisation/exemples | Utilisation / Exemples pas à pas -->
+
+## Exemples pas à pas
+
+Ces exemples viennent d'un vrai essai : un documentaire hebdomadaire d'une
+heure (720p, 59,94 images/s), 6 pauses, sur une chaîne dont plusieurs
+épisodes étaient déjà validés. Les noms sont remplacés par des noms
+d'exemple (`WXYZ`, « Mon émission »).
+
+### Valider un enregistrement
+
+Touches de la bande d'images :
+
+| Touche | Effet |
+|---|---|
+| `N` / `P` | limite suivante / précédente |
+| `U` | prochaine limite du détecteur qui n'est pas « sûre » |
+| `D` | prochain désaccord entre le détecteur et votre version |
+| `←` / `→` | 1 image (`Maj` : 1 s ; `Ctrl` : 3 s ; `Alt` : une bande) |
+| `Page préc.` / `Page suiv.` | 10 s |
+| `M` | passer à l'onglet « 2. Marques » et revenir |
+
+1. **Ouvrir** : dans la liste, filtre « à valider », puis cliquer sur
+   l'enregistrement. L'en-tête dit le profil utilisé, la confiance des limites
+   du détecteur et les pauses suspectes ([Lire la page](#lire-la-page)).
+2. **Rester sur l'onglet « 1. Pauses »**. Le tableau des pauses donne chaque
+   pause du détecteur ; un clic sur un temps s'y rend.
+3. **Aller d'une limite à l'autre** (touches ci-dessus) et regarder la bande
+   d'images autour.
+4. **Corriger une limite** : cliquer sur l'image qui doit être la 1re image de
+   la pause, puis `[` (« Début de la pause ») ; sur sa dernière image, `]`
+   (« Fin de la pause »). La pause modifiée est celle qui contient l'image,
+   sinon la plus proche. `Ctrl+Z` annule.
+   - Début de pause : la 1re image de pub, ou le court noir qui la précède.
+   - Fin de pause : la dernière image avant le retour de l'émission.
+   - Un court noir (2 s au plus) entre la pub et l'émission peut aller d'un
+     côté ou de l'autre : les deux comptent comme exacts. Restez constant.
+   - Un bumper de l'émission (court habillage qui ouvre ou ferme la pause) :
+     décidez une fois s'il fait partie de la pause, puis faites toujours
+     pareil. Ce choix compte pour les repères ([Marquer un bumper ou un générique](#marquer-un-bumper-ou-un-générique)).
+     Une fois la règle choisie (étape 6), elle est rappelée dans l'en-tête de
+     l'enregistrement et sur la ligne des boutons (📏 « Bumpers : dans la
+     pause »).
+5. **Pause en trop** : « Supprimer la pause ». **Pause manquée** : sur sa
+   1re image, « + Nouvelle pause ici », puis `]` sur sa dernière image.
+6. **« ✓ Valider »** (`Ctrl+S` enregistre seulement). La fenêtre demande si
+   l'émission est **régulière** (même format à chaque épisode) ou **unique** ;
+   cochez « spécial » pour un épisode au format inhabituel. Pour une émission
+   régulière, elle demande aussi sa **règle de validation** : bumpers « dans
+   la pause », « dans l'émission » ou « aucun bumper », et, si un générique a
+   été marqué dans un épisode, générique d'ouverture « dans l'émission » ou
+   « dans la pause ». Le choix est demandé une fois, puis montré déjà coché ;
+   il se change dans « ⚙ Gestion » (émissions de la chaîne). Il ne change pas
+   la détection : il sert à valider chaque épisode comme les précédents. Une
+   émission unique (film) n'a pas de règle. Le résultat donne
+   le score du détecteur sur cette vidéo, par exemple « Détecteur sur cette
+   vidéo : 6/10 limites exactes (manquées : 0 · en trop : 0) » : aucune pause
+   manquée ni en trop, 6 limites exactes à l'image près, 4 à recaler (jusqu'à
+   30 s d'écart).
+7. Le profil de la chaîne est recalculé environ 30 minutes plus tard ; le haut
+   de la page montre l'heure prévue, puis le score avant et après.
+
+Dans l'essai, la validation a pris une dizaine de minutes, marques comprises :
+les 6 pauses étaient toutes trouvées, il a suffi de recaler 4 limites.
+
+### Marquer un bumper ou un générique
+
+Une **marque** est un clip découpé dans l'enregistrement : bumper, générique ou
+identifiant de chaîne. C'est d'abord un **candidat**. Il ne sert à la
+détection qu'une fois testé et installé comme **repère** ([Tester un candidat](#tester-un-candidat)).
+La plupart des bumpers n'en ont pas besoin : l'apprentissage retrouve seul ceux
+qui reviennent avec le même son. Marquez surtout ce qui revient à chaque pause
+avec la même image mais un son différent.
+
+1. Onglet **« 2. Marques »** (touche `M`).
+2. Aller à la 1re image du bumper, cliquer dessus, puis **« Début de
+   bumper »**. Aller à sa dernière image, cliquer, puis `]` (ou « Fin du
+   bumper »).
+3. Le clip est découpé à l'image près, avec le son, et vérifié : « Bumper :
+   clip de 180 images (3,0 s, avec le son) ». Il apparaît dans la liste des
+   marques ; le × le supprime avec ses fichiers.
+4. Même chose pour un générique (« Début de générique ») ou un identifiant de
+   chaîne. « Encadrer un logo » : tracer un cadre autour du logo sur l'image
+   agrandie. « Note… » : un mot sur une image.
+
+**Quel bumper donne un bon repère ?** Un repère de pause fait commencer la
+pause au début du clip, ou la fait finir à la fin du clip : le clip est
+toujours compté **dans la pause**. Il convient donc à un bumper que vous
+coupez avec la pause. Un bumper que vous gardez dans l'émission ferait couper
+quelques secondes d'émission. C'est ce que montre l'essai ci-dessous.
+
+**Quel générique donne un bon repère ?** Un générique d'ouverture qui revient
+à l'identique au début de chaque épisode. Il est utile surtout quand le
+détecteur place mal le début de l'émission, par exemple quand le logo de la
+chaîne est instable pendant l'ouverture. Installé sans rôle et limité à
+l'émission, il fait commencer le programme **à la fin du clip** : le générique
+reste hors du programme. Choisissez alors la règle de l'émission « Générique
+d'ouverture : dans la pause » ([Valider un enregistrement](#valider-un-enregistrement),
+étape 6) et validez les prochains épisodes ainsi : vos validations
+concorderont avec le repère.
+
+### Tester un candidat
+
+**Sans Claude, bouton « Tester »** : dans la liste des marques (onglet
+« 2. Marques »), chaque bumper, générique ou identifiant a un bouton
+« Tester ». L'outil fait à la suite, en arrière-plan, ce que fait Claude
+ci-dessous (environ 12 minutes ; le haut de la page suit l'étape, fermer la
+page ne l'arrête pas) :
+
+1. **règle de l'émission** : un bumper ne devient un repère de pause que si
+   ses bumpers sont « dans la pause » ([Valider un enregistrement](#valider-un-enregistrement),
+   étape 6) ; « dans l'émission » arrête le test, avec l'explication. Un
+   générique ou un identifiant borne le programme ;
+2. **recherche** dans vos enregistrements validés de la chaîne, par le son
+   puis par l'image ; **réglages choisis** : le son s'il ne se trompe nulle
+   part, sinon l'image avec un seuil au-dessus du meilleur faux résultat ;
+   limité à l'émission s'il n'est retrouvé que là. Le test s'arrête, en
+   disant pourquoi, si le clip n'est retrouvé nulle part ailleurs, si ses
+   faux résultats ressemblent trop aux vrais, ou si un repère installé le
+   trouve déjà. Un bumper à **image fixe** (un titre sur fond noir, par
+   exemple) n'est reconnaissable que par le son. S'il ne l'est pas, le
+   test le dit, et indique si le détecteur a déjà appris la durée des
+   bumpers de l'émission : dans ce cas, il n'y a rien à faire ;
+3. **validation croisée**, avec et sans le repère ; pour un générique,
+   écart du début du programme dans chaque épisode où il revient ;
+4. **résultat** sous la liste des marques : réglages, où le clip revient,
+   tableau avant → après du profil en service de chaque chaîne, verdict.
+   **« Installer »** seulement si aucune chaîne ne recule ; **« Écarter »**
+   le note comme écarté. Quand le test s'arrête, « Tester avec Claude »
+   reste possible.
+
+Avec l'assistant Claude ([Assistant Claude](#assistant-claude-facultatif)) :
+bouton « ✦ Claude », puis **« Tester les candidats »** (le bouton, plutôt
+qu'une question : il donne à Claude la marche à suivre). Une précision peut
+être ajoutée dans le champ, par exemple « seulement les marques de Mon
+émission ». Comptez 10 à 20 minutes, surtout pour la validation croisée.
+
+Ce que fait Claude, visible dans le fil :
+
+1. il mesure chaque candidat et le cherche dans vos enregistrements validés,
+   par le son et par l'image ;
+2. il écarte un candidat retrouvé nulle part ailleurs, ou qui double un
+   repère existant ;
+3. il choisit les réglages du repère (son ou image, seuil, rôle, émission) ;
+4. il refait la **validation croisée** de toutes les chaînes, avec et sans
+   les nouveaux repères, et montre le tableau avant → après ;
+5. si aucune chaîne ne recule, il demande « Installer ces repères ? » ; rien
+   n'est installé avant votre oui.
+
+**Résultat de l'essai** (un générique et un bumper marqués dans le même
+épisode) :
+
+- **Générique de 1,7 s : écarté.** Il n'était que dans cet épisode, et son
+  image ressemblait à trop d'autres passages.
+- **Bumper de 3,0 s : réglé**, puis jugé. Il revenait dans les 3 épisodes
+  validés de l'émission, par l'image seulement (le son change), toujours au
+  retour de la 4e pause. Réglages : mode image, seuil 0,999, rôle « pauses »,
+  émission « Mon émission ». Validation croisée :
+
+```
+WXYZ délai+modèles    198/266 -> 196/266  RECUL
+Mon émission S01E10   5/10 -> 4/10
+Mon émission S01E11   2/10 -> 1/10
+autres chaînes        inchangées
+VERDICT : RECUL — ne pas installer
+```
+
+**Pourquoi** : ce bumper était gardé dans l'émission à la validation. Comme
+repère de pause, il faisait finir la pause à la fin du clip, 3 s trop tard.
+Pas installé : la marque reste un candidat, sans effet.
+
+**Deuxième essai, un générique d'ouverture** (4 s, marqué dans un épisode de
+« Mon autre émission » ; les épisodes déjà validés gardaient le générique dans
+l'émission). Le détecteur plaçait le début du programme 80 à 100 s trop tard
+dans les 4 épisodes validés. Claude l'a retrouvé par le son au début de ces
+4 épisodes seulement, puis l'a réglé en mode son, sans rôle, limité à
+l'émission. Verdict : **aucun recul**, mais aucune limite exacte de plus. Ce
+n'est pas un échec : avec le repère, le début tombe à la fin du générique,
+soit 4 s après le début validé (le générique y était compté dans l'émission),
+au lieu de 80 à 100 s. Une limite à 4 s n'est pas « exacte » : il faut alors
+regarder l'écart du début du programme, épisode par épisode. Installé, avec
+la règle « générique dans la pause » pour les épisodes suivants.
+
+Les autres verdicts : « aucun recul » avec un gain (on installe, puis les
+profils sont recalculés) ; « IMPOSSIBLE » quand la validation croisée n'a
+rien pu juger, par exemple sans aucun enregistrement validé de la chaîne
+(rien n'est proposé).
+
+**Repères qui ne servent plus** (série terminée, habillage des Fêtes) :
+« ⚙ Gestion », repères de la chaîne. Chaque repère affiche sa dernière
+utilisation par la détection (« utilisé le … ») ; après 60 jours sans servir,
+la ligne le signale (« à désactiver ? »). Rien n'est fait d'office : à vous
+de décider. « Désactiver » le range sans l'effacer ; un repère saisonnier se
+réactive l'année suivante. La date est notée depuis cette version : un repère
+plus ancien affiche « pas encore utilisé » jusqu'à son prochain passage.
+
+**Un repère ne sert qu'aux vidéos de sa cadence.** « ⚙ Gestion » affiche la
+cadence de chaque repère (23,98, 25, 29,97, 50 ou 59,94 images/s). Si une chaîne
+change de cadence, par exemple en passant du profil « mobile » au profil
+« heavy » d'un HDHomeRun Extend, ses anciens repères sont laissés de côté : vos
+validations refont les automatiques, les autres sont à marquer de nouveau. Un
+gabarit de logo sert à toutes les cadences.
+
+**Sans Claude**, les mêmes étapes se font à la main, dans le dossier du code,
+avec le Python de l'installation (le clip se désigne comme le liste
+`candidats`) :
+
+```
+python outil/assistant_outils.py candidats
+python outil/assistant_outils.py preparer
+python outil/assistant_outils.py mesurer "<dossier>/bumper_0201638-0201817.mp4" WXYZ-bumper-monemission
+python outil/assistant_outils.py chercher WXYZ-bumper-monemission
+python outil/assistant_outils.py regler WXYZ-bumper-monemission mode=image seuil_image=0.999 role=pauses "serie=Mon émission"
+python outil/assistant_outils.py cv
+python outil/assistant_outils.py installer WXYZ-bumper-monemission "<dossier>/bumper_0201638-0201817.mp4"
+python matin.py --recalibrer-tout
+```
+
+N'installez que si le verdict de `cv` est « aucun recul ».
 
 <!-- page: utilisation/export | Utilisation / Export sans pubs -->
 
@@ -1247,14 +1777,18 @@ chapitres. Un seul choix à la fois.
   l'original, son `.edl` et son `.VPrj` partent à la corbeille (ou dans le
   dossier « à effacer »). L'enregistrement ne peut alors plus être validé dans
   l'outil, sauf à récupérer l'original.
-- `"chapitre"` : rien n'est coupé. `<nom>.mkv` à côté de l'original : la même
+- `"chapitre"` : rien n'est coupé. `<nom> - chapitres.mkv` à côté de l'original
+  (suffixe : `chapitre_suffixe`) : la même
   vidéo, copiée sans réencodage (quelques minutes pour une heure, surtout pour
   lire le temps de chaque image), avec un chapitre au début de chaque segment
   de l'émission (voir plus bas).
 
 Seules les pauses du `.edl` sont coupées : les pauses sûres, rognées de
 quelques secondes vers l'intérieur quand une limite est douteuse (on garde un
-peu de pub plutôt que de couper l'émission). Si l'enregistrement a déjà été
+peu de pub plutôt que de couper l'émission). Une limite sûre ou probable est
+écrite telle quelle. De même, une pause finale qui commence avant l'heure de fin
+prévue n'est coupée qu'à partir de cette heure, sauf si son début est sûr,
+probable ou confirmé par Claude. Si l'enregistrement a déjà été
 validé, ses coupures validées servent. La copie est vérifiée image par image ;
 si elle ne passe pas, elle est laissée « à vérifier » et l'original n'est pas
 touché. Profil d'encodage : `coupe_profil`, sinon celui de l'export.
@@ -1279,10 +1813,9 @@ pause, à l'image près ; la pub est à la fin du chapitre qui la précède. Qua
 une pub commence, « chapitre suivant » vous amène au début du segment suivant,
 jamais dans une pub : un seul appui suffit. Attention : pendant l'émission, le
 même bouton saute le reste du segment en cours.
-- Dans Emby, l'épisode a deux versions : l'original et la copie `.mkv`. Elles
-  ont le même nom : le `.edl` vaut pour les deux. Avec ComSkipper (ou Emby
-  4.11), la pub est aussi sautée toute seule ; si le saut tarde, le chapitre
-  suivant le rattrape.
+- La copie a son propre `.edl`, tenu à jour avec celui de l'original (aussi
+  quand vous validez). Avec ComSkipper (ou Emby 4.11), la pub est donc aussi
+  sautée toute seule ; si le saut tarde, le chapitre suivant le rattrape.
 - La copie suit le `.edl` du moment. À la validation, si les pauses validées
   diffèrent, « ✓ Valider » demande quoi en faire : **Refaire** (en
   arrière-plan, quelques minutes ; elle remplace l'ancienne d'un coup),
@@ -1306,30 +1839,22 @@ même bouton saute le reste du segment en cours.
 **L'outil fonctionne entièrement sans lui.** Détection, validation,
 apprentissage (profils, gabarits des émissions, bumpers de durée fixe,
 empreintes sonores des bumpers, pubs déjà entendues), export et coupure
-automatique ne l'utilisent pas.
+automatique ne l'utilisent pas. Une option à part, désactivée par défaut, fait
+relire les limites incertaines par Claude :
+[aide de Claude à la détection](#aide-de-claude-à-la-détection-facultative).
 
 Il peut être utile dans quelques cas, depuis le bouton « ✦ Claude ». Il répond
 dans la [langue de l'interface](#langue-de-linterface).
 
 | Tâche | Quand s'en servir | Sans lui |
 |---|---|---|
-| **Tester les candidats** | Vous avez marqué un bumper ou un habillage que l'apprentissage ne trouve pas seul (surtout ceux qui changent de son, reconnaissables seulement par l'image). Il le transforme en repère, vérifie qu'aucune chaîne ne recule, puis demande votre accord avant de l'installer. | La marque reste un candidat sans effet ; ou bien, à la main : `measure.py` sur le clip, `outils/repere.py`, `outils/cv.py`, copie dans `reperes/`. |
+| **Tester les candidats** | Vous avez marqué un bumper ou un habillage que l'apprentissage ne trouve pas seul (surtout ceux qui changent de son, reconnaissables seulement par l'image). Il le transforme en repère, vérifie qu'aucune chaîne ne recule, puis demande votre accord avant de l'installer. | Le bouton « Tester » de la marque fait le même essai, sans Claude ([Tester un candidat](#tester-un-candidat)) ; ou bien, à la main : `measure.py` sur le clip, `outils/repere.py`, `outils/cv.py`, copie dans `reperes/`. |
 | Expliquer la validation | Comprendre pourquoi le détecteur s'est trompé sur un enregistrement. | Le tableau des pauses montre déjà les écarts. |
 | Examiner un export « à vérifier » | Savoir si c'est une fausse alerte. | « 👁 Regarder » montre les jonctions. |
 | Questions libres | Sur les scores, règles, repères du projet. | — |
 
-**Pour l'activer**, il faut une connexion à Claude :
-- **Votre machine, votre usage** : votre abonnement Claude suffit. Avec
-  Claude Code connecté pour l'utilisateur qui fait tourner l'outil, ou un jeton
-  `claude setup-token` dans la variable `CLAUDE_CODE_OAUTH_TOKEN`.
-- **Installation utilisée par d'autres** (image Docker distribuée…) : une
-  **clé API** Anthropic, variable `ANTHROPIC_API_KEY`. L'abonnement d'une
-  personne ne doit pas servir aux autres.
-- **Docker** : dans `.env`, `ASSISTANT=1` (image construite avec le SDK),
-  `ASSISTANT_ACTIF=oui` et `ANTHROPIC_API_KEY=…` ; rendez `.env` lisible par
-  vous seul. (L'assistant n'a pas encore été essayé en conteneur.)
-- **Installation directe** : `pip install claude-agent-sdk`, et
-  `"assistant": true` dans `config.json`.
+**Pour l'activer** : [Connecter Claude](#connecter-claude-facultatif), par un
+abonnement ou une clé API.
 
 **Coût et sécurité** : chaque tâche compte dans l'abonnement, ou est facturée
 sur la clé (ordre de grandeur : quelques dizaines de cents pour une question,
@@ -1337,6 +1862,203 @@ plus pour « Tester les candidats »). Fixez un plafond de dépenses dans la
 console d'Anthropic. L'assistant lit les fichiers du détecteur, ne touche
 jamais aux vidéos, et demande votre accord avant toute modification ; mais
 quiconque se connecte à l'outil peut le lancer.
+
+## Aide de Claude à la détection (facultative)
+
+**Désactivée par défaut.** Une fois activée, elle relit les limites dont le
+détecteur n'est pas sûr, juste après chaque détection, avant l'écriture du
+`.edl` et du `.VPrj`. Elle ne dépend pas du bouton « ✦ Claude ».
+
+**Ce qu'elle fait**
+- Au plus **8 limites par heure de vidéo** (8 au moins, 16 pour un film de 2 heures),
+  douteuses ou probables, jamais les sûres. Pour chacune, Claude (modèle Opus) reçoit des images prises autour de
+  la limite, à plusieurs positions possibles.
+- Si aucune de ces positions ne convient, il cherche **plus loin** : 48 images
+  réparties sur plusieurs minutes, puis des positions précises à l'endroit trouvé.
+- **Début du programme** : si le détecteur n'en trouve pas, ou le place loin de
+  l'heure prévue, Claude le cherche autour de cette heure, d'après la marge de
+  la minuterie d'Emby (3 minutes, 0…), puis un peu plus loin si le
+  programme est reporté. S'il est déjà en cours au début du fichier, rien ne change.
+- Il reçoit aussi une **planche d'exemples** : des images d'un autre
+  enregistrement que vous avez validé, de la même émission si possible, sinon
+  de la même chaîne ; et la règle de validation de l'émission (bumpers,
+  générique), si vous l'avez choisie.
+- **Premier enregistrement d'une chaîne** : il n'y a pas encore d'exemple, et
+  Claude juge sans lui. Essai sur 11 enregistrements de 7 chaînes, traités comme si
+  rien n'avait jamais été validé : 103 limites exactes sur 131, au lieu de 74, et
+  aucune bonne limite déplacée. Votre première validation lui donne ensuite son exemple.
+- Une limite n'est déplacée que si Claude se dit **sûr** et que la pause reste
+  cohérente. Il n'ajoute aucune pause, sauf celle d'avant le programme.
+- Si la limite qu'il trouve touche une pause voisine, les pauses sont **réunies ou
+  corrigées** : le détecteur coupe parfois une seule pause en deux.
+- S'il ne voit aucune vraie limite **aux deux bouts** d'une même pause, elle
+  est marquée « suspecte » : absente du `.edl`, donc jamais sautée dans Emby, mais
+  gardée dans l'outil pour votre validation. Sur 257 pauses vérifiées, 2 dans ce
+  cas, toutes deux fausses.
+- Une pause **plus courte que d'habitude** est normalement laissée hors du `.edl`.
+  Elle y est quand même écrite si Claude est sûr de ses deux bouts, et si elle dure au moins 2 minutes et
+  au moins la moitié de la plus courte pause validée de la chaîne. Utile surtout quand
+  la chaîne n'a encore qu'un ou deux enregistrements validés.
+- Dans l'outil, une limite déplacée est ◆ probable, avec l'origine « Claude »
+  au survol. Vous validez comme d'habitude.
+
+**Ce qu'elle rapporte, ce qu'elle coûte**
+
+| | Sans Claude | Avec Claude |
+|---|---|---|
+| Limites exactes (45 enregistrements validés, 408 limites) | 333 (82 %) | 362 (89 %) |
+| Limites à corriger à la validation | 75 | 46 |
+| Temps en plus, ordinateur de bureau récent (12 cœurs) | — | de 30 secondes à 6 minutes, selon le nombre de limites douteuses |
+| Temps en plus, petit processeur (4 cœurs, 8 fils) | — | environ 5 minutes pour 7 limites, plus que la mesure de la vidéo (3 min 20 s pour 30 minutes d'émission) |
+| Abonnement Claude (mesuré avec Pro) | — | de 0,04 à 0,085 % de la fenêtre de 5 heures par question |
+| Clé API (mesuré en décembre 2026) | — | environ 0,024 $ US par question, 0,13 $ US par enregistrement |
+
+- **Bénéfice** : 19 enregistrements meilleurs, 1 moins bon, 25 pareils. Moins de
+  corrections à la validation, et un `.edl` plus juste si vous regardez avant de valider.
+- **D'où vient le coût** : Claude réfléchit chez Anthropic, mais c'est votre
+  machine qui prépare ses planches. Il faut décoder la vidéo autour de chaque
+  limite : le processeur est très occupé pendant cette étape. Elle tourne en
+  priorité basse (Emby passe avant) et s'arrête après 10 minutes ; les limites
+  pas encore vues restent alors celles du détecteur.
+- **L'abonnement Pro suffit.** Un enregistrement demande en moyenne 4 questions,
+  soit 0,2 à 0,3 % de la fenêtre de 5 heures : peu pour un usage familial d'Emby.
+  Un long film sur une chaîne encore peu connue en demande plus (jusqu'à 24 limites
+  pour 3 heures, et des recherches plus larges). Cet usage s'ajoute à tout ce que vous faites avec Claude.
+- **Avec une clé API**, chaque question est facturée : 0,91 $ US pour
+  7 enregistrements et environ 38 questions, soit 4 $ US par mois pour un
+  enregistrement par jour, 12 $ US pour trois. C'est une estimation : le montant
+  dépend du nombre de limites douteuses et des tarifs d'Anthropic. Si vous avez
+  déjà un abonnement, il évite cette facture.
+- **Rien à juger, rien à payer** : sans limite douteuse et avec un début de
+  programme proche de l'heure prévue, aucune question n'est posée.
+
+**Elle vaut la peine** si vous regardez souvent avant de valider, ou si le
+détecteur hésite encore sur vos chaînes. **Elle apporte peu** si vos limites sont
+déjà presque toutes sûres, ou si la machine est petite et sert en même temps à
+convertir des vidéos pour la lecture.
+
+**Pour l'activer** : [Connecter Claude](#connecter-claude-facultatif), sous Ubuntu,
+sous Windows ou avec Docker.
+
+**Sans crédit, sans réponse après 2 minutes ou en cas d'erreur** : la détection
+se termine sans Claude, avec un message au journal ; elle lui redemandera au
+prochain enregistrement.
+
+**Ce qui est envoyé à Anthropic** : des images de l'enregistrement et de la
+planche d'exemples, et la règle de l'émission ; jamais la vidéo ni le son.
+
+<!-- page: utilisation/scripts | Utilisation / Scripts personnels -->
+
+## Scripts personnels (facultatif)
+
+Le détecteur peut lancer **votre propre script Python** à la fin d'une étape,
+comme le post-traitement d'Emby. Par exemple : copier un fichier ailleurs,
+garder une liste, ou appeler votre propre programme.
+
+**Un script présent dans le dossier `scripts`, avec le bon nom, est exécuté.
+Sinon, rien ne se passe.** Il n'y a aucun réglage à activer.
+
+| Script | Quand il est lancé |
+|---|---|
+| `apres_analyse.py` | à la fin de l'analyse d'un enregistrement, réussie ou non, une fois la copie automatique finie |
+| `apres_validation.py` | après « ✓ Valider » ; si vous avez choisi de refaire la copie, une fois qu'elle est finie |
+| `apres_export.py` | après un export vérifié et rangé à sa destination, ou un export « à vérifier » que vous avez accepté |
+
+**Attention** : un script a les mêmes droits que le détecteur, y compris celui
+d'effacer des vidéos. N'y mettez que du code que vous comprenez, et essayez-le
+d'abord sur des copies.
+
+### Activer un script
+
+Le dossier `exemples_scripts` contient un modèle pour chaque étape. Le détecteur
+n'exécute jamais ce dossier : il faut copier le modèle dans `scripts`. Exemple
+avec `apres_export.py` :
+
+1. **Copiez le modèle.**
+
+   Ubuntu :
+
+   ```sh
+   cd /opt/detecteur
+   sudo mkdir -p scripts
+   sudo cp exemples_scripts/apres_export.py scripts/
+   ```
+
+   Windows, dans PowerShell en administrateur :
+
+   ```powershell
+   cd "C:\Program Files\Detecteur"
+   mkdir scripts -Force
+   copy exemples_scripts\apres_export.py scripts
+   ```
+
+   Docker, depuis `detecteur/docker` (le dossier `scripts` est alors dans vos
+   données) :
+
+   ```sh
+   docker compose exec detecteur mkdir -p /donnees/scripts
+   docker compose exec detecteur cp exemples_scripts/apres_export.py /donnees/scripts/
+   ```
+
+2. **Essayez-le** sur un enregistrement. Le script est lancé pour vrai, tout de
+   suite, et ce qu'il affiche apparaît à l'écran.
+
+   Ubuntu :
+
+   ```sh
+   cd /opt/detecteur && sudo -u emby env HOME=/var/lib/detecteur .venv/bin/python scripts_usager.py essayer export "<vidéo>"
+   ```
+
+   Windows, dans la même fenêtre :
+
+   ```powershell
+   .venv\Scripts\python.exe scripts_usager.py essayer export "<vidéo>"
+   ```
+
+   Docker (chemin de la vidéo vu du conteneur, `/enregistrements/…`) :
+
+   ```sh
+   docker compose exec detecteur python scripts_usager.py essayer export "<vidéo>"
+   ```
+
+   Pour les autres scripts, remplacez `export` par `analyse` ou `validation`.
+3. **Vérifiez** : « ⚙ Gestion » montre la liste des scripts actifs.
+
+Pour arrêter un script, renommez-le ou retirez-le du dossier `scripts`.
+
+### Modifier un script
+
+Tel quel, un modèle n'écrit qu'une ligne au journal. **Modifiez votre copie dans
+`scripts`**, jamais le modèle : une mise à jour remplace `exemples_scripts`, mais
+ne touche pas à `scripts`.
+
+Chaque modèle est son propre mode d'emploi : il donne tous les paramètres reçus
+(vidéo, chaîne, émission, pauses, copie, fichier exporté…), avec un exemple pour
+chacun, puis quelques idées en commentaire. Pour activer une idée, retirez le
+`#` au début de ses lignes de code et mettez vos propres dossiers.
+
+Si vous préférez un `.bat`, PowerShell ou bash, le script Python peut
+simplement l'appeler :
+
+```python
+import subprocess
+subprocess.run([r"C:\Mes scripts\mon_script.bat", infos["video"]], check=True)
+```
+
+Votre `.bat` reçoit alors le chemin de la vidéo dans `%1`. Les modèles montrent
+aussi la ligne pour PowerShell et pour bash.
+
+### À savoir
+
+- **Journal** : ce que le script affiche, et ses erreurs, vont au
+  [journal du jour](#dépannage), `AAAA-MM-JJ_detecteur.txt`.
+- **Aucun effet sur le détecteur** : un script lent ou en erreur ne change ni les
+  pauses, ni les fichiers du détecteur, sauf si votre script les modifie lui-même.
+- **Durée** : il est arrêté après 30 minutes.
+- **Il peut être lancé plus d'une fois** pour le même enregistrement, par exemple
+  si vous le validez de nouveau.
+- **Désinstallation** : sous Ubuntu et Windows, vos scripts sont copiés dans les
+  données avant le retrait du code.
 
 <!-- page: reference/depannage | Référence / Dépannage -->
 
@@ -1346,12 +2068,13 @@ quiconque se connecte à l'outil peut le lancer.
 |---|---|
 | La page ne répond pas | `docker ps`, `docker logs detecteur` ; sous WSL, Debian est-elle allumée (`wsl -l -v`) ? |
 | « Aucun mot de passe défini » | `MOT_DE_PASSE_FICHIER` au premier démarrage, ou `outil/acces.py definir` |
-| Aucune analyse après un enregistrement | `<DONNEES>/demandes/` (demande en attente ? dans `echecs/` ?), journal du jour |
+| Aucune analyse après un enregistrement | `<DONNEES>/demandes/` (demande en attente ? dans `echecs/` ?), journal du jour. Une analyse interrompue (Emby qui redémarre pendant son post-traitement, machine éteinte) reste dans `en_cours/` : l'outil la reprend de lui-même dans les 2 minutes ; après 2 interruptions, elle part dans `echecs/` |
 | « Fichier vidéo introuvable » | `CHEMINS` ([Chemins](#chemins)) |
 | Images indisponibles dans la page | enregistrement abîmé ou déplacé ; le journal donne la cause |
 | Export « à vérifier » | « 👁 Regarder » : les jonctions en rouge montrent où |
 | La page montre des noms comme `liste.compte` au lieu des textes | l'outil n'a pas été relancé après une mise à jour : le relancer (service, tâche planifiée ou conteneur) |
 | La page n'est pas dans la bonne langue | réglage `langue` ([Langue de l'interface](#langue-de-linterface)), puis relancer l'outil |
+| Journal : « Modèles de transition appris à une autre cadence… : ignorés » ou « Repères d'une autre cadence… non utilisés » | une même chaîne arrive à deux cadences (29,97 et 59,94 images/s) : tuner qui réencode (profil « mobile » d'un HDHomeRun Extend), deux sources pour la chaîne, vidéos copiées d'une autre installation. La détection continue, un peu moins précise aux limites. Garder un seul format par chaîne |
 
 Journal du jour, `AAAA-MM-JJ_detecteur.txt` : dans le dossier des journaux
 d'Emby (installation directe ; sous Ubuntu `/var/lib/emby/logs`), sinon dans

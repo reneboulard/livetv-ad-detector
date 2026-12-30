@@ -7,8 +7,8 @@ Réglage « coupe_auto » :
     l'original, son .edl et son .VPrj partent à la corbeille (ou dans le
     dossier « à effacer ») SEULEMENT si la copie est vérifiée exacte ;
   - « chapitre » (2026-12-17) : rien n'est coupé ; copie de l'enregistrement
-    sans réencodage, « <nom>.mkv », avec un chapitre au début de chaque segment
-    d'émission (chapitres.py). Même nom de base : le .edl s'y applique aussi.
+    sans réencodage, « <nom> - chapitres.mkv », avec un chapitre au début de chaque
+    segment d'émission (chapitres.py), et une copie du .edl à son nom.
 
 Pauses coupées : celles du projet validé s'il existe, sinon celles du .edl,
 c'est-à-dire les pauses sûres et rognées (detect.rogner_edl) : une pause
@@ -22,9 +22,9 @@ Le .edl reste à côté de l'original en mode « a_cote » : il ne s'applique pa
 à la copie (autre nom). En mode « remplacer », il part avec l'original (il
 ferait sauter du programme dans la copie, déjà sans pubs).
 
-Après la validation : en « a_cote », l'outil demande s'il faut refaire la copie
-avec les pauses validées, l'effacer ou la garder (voir plus bas) ; en
-« chapitre », la copie est refaite d'office si les pauses ont changé.
+Après la validation, l'outil demande s'il faut refaire la copie avec les pauses
+validées, l'effacer ou la garder (voir plus bas). Le .edl d'une copie à chapitres
+suit toujours celui de l'original (aligner_edl).
 
 python coupure.py <video>          (le post-traitement l'appelle ; code 0 même
                                     quand il n'y a rien à faire)
@@ -93,6 +93,7 @@ def images_gardees(pauses, fps, n):
 def couper(video, mode=None, journal=_journal):
     """Rend un dict {etat, ...} ; etat : « rien », « fait », « à vérifier », « refus »."""
     import numpy as np
+    import detect
     import export_ffmpeg
     import exporter
     mode = mode or reglages.get("coupe_auto")
@@ -108,7 +109,7 @@ def couper(video, mode=None, journal=_journal):
         journal(_j("j.coupure.pas_mesure_rien"))
         return {"etat": "refus", "raison": "pas de mesure"}
     d = np.load(npz)
-    mean, fps = d["mean"], float(d["fps"])
+    mean, fps = d["mean"], detect.fps_of(d)
     n = len(mean)
     pauses, source = pauses_a_couper(nom, video)
     if pauses is None:
@@ -122,7 +123,7 @@ def couper(video, mode=None, journal=_journal):
         journal(_j("j.coupure.tout_serait_coupe_rien"))
         return {"etat": "refus", "raison": "tout serait coupé"}
     if mode == "chapitre":
-        return _copie_chapitres(video, nom, mean, pauses, source, garde, journal)
+        return _copie_chapitres(video, nom, mean, pauses, source, garde, journal, fps)
 
     suffixe = reglages.get("coupe_suffixe") if mode == "a_cote" else ""
     destination = base + suffixe + ".mp4"
@@ -193,21 +194,25 @@ def couper(video, mode=None, journal=_journal):
     return res
 
 
-def _copie_chapitres(video, nom, mean, pauses, source, garde, journal):
-    """Mode « chapitre » : <nom>.mkv à côté de l'original, jamais d'écrasement."""
+def _copie_chapitres(video, nom, mean, pauses, source, garde, journal, fps):
+    """Mode « chapitre » : <nom> - chapitres.mkv à côté de l'original, jamais d'écrasement."""
     import chapitres
-    destination = os.path.splitext(video)[0] + chapitres.EXT
+    destination = os.path.splitext(video)[0] + (reglages.get("chapitre_suffixe") or "") + chapitres.EXT
+    deja = copie_auto(nom)
+    if deja and deja.get("mode") == "chapitre":      # y compris sous l'ancien nom, « <nom>.mkv »
+        destination = deja["fichier"]
     if os.path.abspath(destination).lower() == os.path.abspath(video).lower():
         journal(_j("j.coupure.enregistrement_est_deja_un"))
         return {"etat": "refus", "raison": "enregistrement déjà en .mkv"}
     if os.path.exists(destination):
+        aligner_edl(nom, video)
         journal(_j("j.coupure.existe_deja_rien_jamais", a=destination))
         return {"etat": "refus", "raison": "destination existante"}
     provisoire = destination + ".en-cours"
     t0 = time.time()
     journal(_j("j.coupure.pause_depuis_copie_chapitres", a=len(pauses), b=_source(source), c=len(garde)))
     try:
-        r = chapitres.faire(video, garde, mean, provisoire, journal=journal)
+        r = chapitres.faire(video, garde, mean, provisoire, journal=journal, fps=fps)
     except Exception as ex:
         journal(Alerte(_j("j.coupure.copie_chapitres_impossible", a=ex)))
         return {"etat": "refus", "raison": str(ex)}
@@ -224,6 +229,7 @@ def _copie_chapitres(video, nom, mean, pauses, source, garde, journal):
     journal(_j("j.coupure.copie_chapitres_verifiee", a=_resume(r), b=res['duree_s'], c=destination))
     res.update(etat="fait", fichier=destination)
     _noter(nom, res)
+    aligner_edl(nom, video)
     return res
 
 
@@ -284,6 +290,29 @@ def copie_auto(nom):
     return c
 
 
+def aligner_edl(nom, video):
+    """Le .edl de l'original, recopié au nom de sa copie à chapitres (mêmes temps) :
+    Emby et ComSkipper cherchent un .edl qui porte le nom de la vidéo lue. À appeler
+    chaque fois que celui de l'original change. Ne fait rien sans copie à chapitres, ou
+    si elle porte le nom de l'original (le même .edl sert). Jamais bloquant."""
+    import shutil
+    try:
+        c = copie_auto(nom)
+        if not c or c.get("mode") != "chapitre" or not video:
+            return None
+        source = os.path.splitext(video)[0] + ".edl"
+        cible = os.path.splitext(c["fichier"])[0] + ".edl"
+        if os.path.normcase(os.path.abspath(source)) == os.path.normcase(os.path.abspath(cible)) \
+                or not os.path.exists(source):
+            return None
+        shutil.copyfile(source, cible + ".en-cours")
+        os.replace(cible + ".en-cours", cible)
+        return cible
+    except Exception as ex:
+        _journal(Alerte(_j("j.coupure.edl_copie_impossible", a=ex)))
+        return None
+
+
 def _garde_validee(nom, video):
     """Images gardées selon la validation enregistrée, ou None."""
     import numpy as np
@@ -294,7 +323,7 @@ def _garde_validee(nom, video):
     if not valide or not os.path.exists(npz):
         return None, None, None
     d = np.load(npz)
-    fps, n = float(d["fps"]), len(d["mean"])
+    fps, n = detect.fps_of(d), len(d["mean"])
     return [[a, b] for a, b in images_gardees(detect.read_vprj(valide), fps, n)], fps, n
 
 
@@ -327,7 +356,9 @@ def effacer_copie(nom, journal=_journal):
     c = copie_auto(nom)
     if not c:
         return {"etat": "rien", "raison": "aucune copie faite par le détecteur"}
-    exporter._corbeille([c["fichier"]])
+    # avec ses fichiers (.edl, .nfo d'Emby…), sauf si elle porte le nom de l'original
+    seule = os.path.splitext(os.path.basename(c["fichier"]))[0].lower() == nom.lower()
+    exporter._corbeille([c["fichier"]] if seule else exporter.fichiers_original(c["fichier"]))
     c = dict(c, etat="effacée", effacee=time.strftime("%Y-%m-%d %H:%M"))
     _noter(nom, c)
     ou = exporter.dossier_a_effacer() or "corbeille de Windows"
@@ -358,7 +389,7 @@ def refaire_copie(video, journal=_journal):
     if not garde:
         return {"etat": "refus", "raison": "tout serait coupé"}
     if c.get("mode") == "chapitre":
-        return _refaire_chapitres(video, nom, c, garde, journal)
+        return _refaire_chapitres(video, nom, c, garde, journal, fps)
     destination = c["fichier"]
     tmp = exporter._dossier_provisoire(destination)
     racine = os.path.join(tmp, os.path.splitext(os.path.basename(destination))[0])
@@ -414,7 +445,7 @@ def refaire_copie(video, journal=_journal):
     return {"etat": "fait", "fichier": destination, "verification": verif, "duree_s": round(duree)}
 
 
-def _refaire_chapitres(video, nom, c, garde, journal):
+def _refaire_chapitres(video, nom, c, garde, journal, fps):
     """Copie à chapitres refaite avec les pauses validées ; elle remplace
     l'ancienne d'un seul coup (copie identique à l'image près, recréable en
     quelques secondes : l'ancienne n'a pas à passer par la corbeille)."""
@@ -426,7 +457,7 @@ def _refaire_chapitres(video, nom, c, garde, journal):
     t0 = time.time()
     journal(_j("j.coupure.chapitres_refaits_avec_pauses", a=nom, b=len(garde)))
     try:
-        r = chapitres.faire(video, [tuple(g) for g in garde], mean, provisoire, journal=journal)
+        r = chapitres.faire(video, [tuple(g) for g in garde], mean, provisoire, journal=journal, fps=fps)
     except Exception as ex:
         journal(Alerte(_j("j.coupure.copie_chapitres_impossible_ancienne", a=ex)))
         return {"etat": "erreur", "raison": str(ex)}
@@ -450,6 +481,7 @@ def _refaire_chapitres(video, nom, c, garde, journal):
                      duree_s=duree, date=time.strftime("%Y-%m-%d %H:%M"),
                      pauses=len(_pauses_validees(nom, video)), garde=garde,
                      refaite=time.strftime("%Y-%m-%d %H:%M")))
+    aligner_edl(nom, video)
     journal(_j("j.coupure.copie_chapitres_refaite_verifiee", a=_resume(r), b=duree, c=destination))
     return {"etat": "fait", "fichier": destination, "verification": r["verification"], "duree_s": duree}
 
@@ -490,11 +522,14 @@ def etat_file():
                           if time.time() - v.get("fin", 0) < 12 * 3600]}
 
 
-def demander_refaire(nom, video):
+def demander_refaire(nom, video, validation=False):
+    """`validation` : le script « apres_validation.py » de l'utilisateur est
+    lancé quand la copie est finie (scripts_usager.py)."""
     mode = (copie_auto(nom) or {}).get("mode")
 
     def f(d):
-        d["attente"][nom] = {"video": video, "demande": time.time(), "mode": mode}
+        d["attente"][nom] = {"video": video, "demande": time.time(), "mode": mode,
+                              "validation": validation or d["attente"].get(nom, {}).get("validation", False)}
         d["resultats"].pop(nom, None)
     _modifier(f)
     lancer_file()
@@ -548,12 +583,16 @@ def traiter_file():
                 _journal(f"erreur : {r['raison']} -> ancienne copie gardée")
 
             def finir(d):
+                fini = False
                 # redemandée pendant le traitement : elle reste dans la file
                 if d["attente"].get(nom, {}).get("demande", 0) <= debut:
-                    d["attente"].pop(nom, None)
+                    fini = d["attente"].pop(nom, {}).get("validation", False)
                 d["en_cours"] = None
                 d["resultats"][nom] = dict(r, debut=debut, fin=time.time(), mode=mode)
-            _modifier(finir)
+                return fini
+            if _modifier(finir):
+                import scripts_usager
+                scripts_usager.declencher("validation", video)
 
 
 def main():

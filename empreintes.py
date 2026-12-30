@@ -159,6 +159,10 @@ def _trier(recs, journal=print):
         Q = _norme(np.array([detect._fpn(c["rep"]["audio_fp"]).ravel()
                              for c in lot]))
         for rj, r in enumerate(recs):
+            # Une empreinte n'est cherchée, donc jugée, qu'à sa cadence.
+            ok = [detect.meme_cadence(c["rep"], r["fps"]) for c in lot]
+            if not any(ok):
+                continue
             F = r["F"]
             n = len(F) - Lf + 1
             if n <= 0:
@@ -173,6 +177,8 @@ def _trier(recs, journal=print):
                     hits.setdefault(int(q), []).append((a + int(i),
                                                         float(R[i, q])))
             for q, hs in hits.items():
+                if not ok[q]:
+                    continue
                 c = lot[q]
                 hs.sort()
                 pics, cur = [], [hs[0]]

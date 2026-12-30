@@ -141,11 +141,23 @@ if [ "$DESINSTALLER" = 1 ]; then
   else
     ok "aucun service detecteur"
   fi
+  # Scripts de l'utilisateur (dossier « scripts », à côté du code) : mis à l'abri
+  # dans les données, où ils ne sont plus exécutés. Copie impossible : on s'arrête.
+  GARDES=""
+  if [ -d "$DOSSIER/scripts" ] && [ -n "$(ls -A "$DOSSIER/scripts" 2>/dev/null)" ]; then
+    GARDES="$DONNEES/scripts-sauvegardes-$(date +%Y%m%d-%H%M%S)"
+    if [ "$ESSAI" = 0 ]; then
+      { mkdir -p "$DONNEES" && cp -Rp "$DOSSIER/scripts" "$GARDES" && diff -r "$DOSSIER/scripts" "$GARDES" >/dev/null; } \
+        || arret "vos scripts n'ont pas pu être copiés dans $GARDES : le code n'est pas effacé"
+    fi
+    ok "vos scripts sont gardés dans $GARDES (plus exécutés)"
+  fi
   if [ -d "$DOSSIER" ]; then faire rm -rf "$DOSSIER"; ok "code retiré : $DOSSIER"
   else ok "aucun code dans $DOSSIER"; fi
   if [ -d "$DONNEES" ]; then
     N=$(find "$DONNEES" -type f 2>/dev/null | wc -l)
     printf '%s\n' "   Données : $DONNEES ($N fichiers : mesures, validations, profils, mot de passe…)"
+    [ -z "$GARDES" ] || printf '%s\n' "   Vos scripts gardés sont dans ce dossier : copiez-les ailleurs avant d'effacer les données."
     R=n
     if [ -t 0 ] && [ "$ESSAI" = 0 ]; then
       printf '   Les effacer aussi ? Elles ne pourront pas être récupérées [o/N] '; read -r R

@@ -170,7 +170,9 @@ def proposition(nom):
             "a_verifier": mc if os.path.exists(mc) else None,
             "integre": bool(integre), "video": video,
             "dossier_existe": os.path.isdir(os.path.dirname(dest)),
-            "existe": os.path.exists(dest), "profil": PROFIL_DEFAUT if videoredo_actif() else FFMPEG + ":" + export_ffmpeg.resoudre()[0],
+            "grille": bool(images.grille.filtre(r["fps"])),
+            "existe": os.path.exists(dest),
+            "profil": PROFIL_DEFAUT if videoredo_actif() and not images.grille.filtre(r["fps"]) else FFMPEG + ":" + export_ffmpeg.resoudre()[0],
             "profil_ffmpeg": FFMPEG + ":" + export_ffmpeg.resoudre()[0],
             "videoredo_ouvert": videoredo_ouvert(),
             "fichiers_original": [os.path.basename(p) for p in fichiers_original(video)],
@@ -402,6 +404,9 @@ def lancer(nom, destination, profil, creer_dossier=False):
     ff = _est_ffmpeg(profil)
     if ff:
         export_ffmpeg.resoudre(_nom_ffmpeg(profil))       # profil inconnu : refusé tout de suite
+    if not ff and p["grille"]:
+        raise ValueError("cette émission est à 24 images/s : VideoReDo ne la lit pas bien, "
+                         "choisissez un profil ffmpeg")
     if not ff and not videoredo_actif():
         raise ValueError("VideoReDo est désactivé : choisissez un profil ffmpeg")
     if ff and not destination.strip().strip('"').lower().endswith((".mp4", ".mkv")):
@@ -601,6 +606,7 @@ def deplacer_vers_bibliotheque(nom, destination=None):
         proposition(nom)
         c = _cibles[nom]
     a = _accompagner(nom, c["video"], dest, c["rel"])
+    _script_export(nom, c["video"], dest)
     return {"fichier": dest, "dossier_cree": cree, "accompagnement": a, "etat": etat(nom)}
 
 
@@ -739,6 +745,14 @@ def _conclure(nom, v, provisoire, destination, tmp, nom_f, ext, fps, duree_expor
     _maj(nom, etat="terminé" if v["ok"] else "à vérifier", fichier=final,
          verification=v, duree_export_s=duree_export, taille=taille,
          duree_s=round(v["images_exportees"] / fps, 1))
+    if v["ok"]:
+        _script_export(nom, video, destination)
+
+
+def _script_export(nom, video, fichier):
+    """Script « apres_export.py » de l'utilisateur, s'il existe (scripts_usager.py)."""
+    import scripts_usager
+    scripts_usager.declencher("export", video or nom, export=fichier)
 
 
 def _exporter(nom, destination, profil):

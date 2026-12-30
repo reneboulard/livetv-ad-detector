@@ -256,6 +256,9 @@ def synchroniser(video):
     premier = rel.split(os.sep)[0]
     series = premier.lower() in [d.lower() for d in reglages.get("dossiers_series")]
     ignores = SYNCHRO_IGNORES + (["*thumb.jpg"] if series else [])
+    # fiches et vignettes qu'Emby écrit pour les copies du détecteur (« - sans pub », « - chapitres »)
+    ignores += ["*" + x.lower() + e for x in (reglages.get("coupe_suffixe"), reglages.get("chapitre_suffixe"))
+                if x for e in (".*", "-*")]
     if series:
         if any(exclue(p) for p in rel.split(os.sep)[1:]):
             return 0
@@ -504,6 +507,11 @@ def traiter_demande(chemin, synchro=True):
         _ranger(c2, "echecs")
     noter("fin", id=ident, video=str(q["video"]), resultat="ok" if ok else "echec")
     journal(_j("j.post.traitement_termine"))
+    import scripts_usager                   # script « apres_analyse.py » de l'utilisateur, s'il existe
+    # Chaîne et canal de la demande : pas encore dans la fiche si la mesure a échoué
+    connus = {"chaine": indicatif(q.get("chaine", "")), "canal": str(q.get("canal") or "")}
+    scripts_usager.declencher("analyse", reglages.vers_local(q["video"]), resultat="reussi" if ok else "echec",
+                              **{k: v for k, v in connus.items() if v})
     return ok
 
 
@@ -520,6 +528,21 @@ def reprendre_si_libre(synchro=True):
         _reprendre_interrompues()
     if en_attente():
         vider(synchro)
+
+
+def relancer_interrompues():
+    """Pour le service de l'outil (Ubuntu, Windows, sans `surveiller`) : une
+    demande restée dans en_cours sans aucun traitement en cours (post-traitement
+    arrêté avec Emby qui redémarre, machine éteinte) est reprise tout de suite
+    par un traitement détaché, lancé depuis le service de l'outil, donc hors
+    du groupe de processus d'Emby. Rend True si un traitement a été lancé."""
+    if not _lister(os.path.join(dossier_demandes(), "en_cours")):
+        return False
+    with Verrou() as libre:
+        if not libre:                       # un traitement tourne : rien d'interrompu
+            return False
+    lancer_traitement()                     # vider() la remet dans la file (ESSAIS_MAX)
+    return True
 
 
 def vider(synchro=True):

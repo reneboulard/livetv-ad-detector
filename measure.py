@@ -20,6 +20,7 @@ import time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                 "lib"))
 import numpy as np  # noqa: E402
+import grille  # noqa: E402
 from langues import j as _j, jr as _jr  # noqa: E402
 
 W, H = 320, 180
@@ -157,13 +158,26 @@ def read_audio(ffmpeg, src, out):
     out["db"] = 20 * np.log10(rms / 32768.0)
 
 
+def read_pts(ffmpeg, src, fps, out):
+    """Faut-il lire cette vidéo sur la grille (émission à 24 images/s, grille.py) ?
+    Ne doit jamais bloquer la mesure."""
+    try:
+        ffprobe = os.path.join(os.path.dirname(ffmpeg), "ffprobe" + os.path.splitext(ffmpeg)[1])
+        if not os.path.exists(ffprobe):
+            ffprobe = "ffprobe"
+        t = grille.horodatages(ffprobe, src)
+        out["fps"] = grille.cadence_grille(t, fps)
+    except Exception as ex:
+        print(_j("j.mesure.horodatages_impossible", a=ex))
+
+
 def read_video(ffmpeg, src, fps, hw):
     """Mesures image par image. Renvoie (mean, bright, diff, logo, code)."""
     cmd = [ffmpeg, "-hide_banner", "-loglevel", "fatal"]
     if hw:
         cmd += ["-hwaccel", "auto"]
-    cmd += ["-i", src, "-map", "0:v:0", "-an",
-            "-vf", f"scale={W}:{H}:flags=fast_bilinear,format=gray",
+    cmd += grille.entree(fps) + ["-i", src, "-map", "0:v:0", "-an",
+            "-vf", grille.filtre(fps) + f"scale={W}:{H}:flags=fast_bilinear,format=gray",
             "-vsync", "passthrough", "-f", "rawvideo", "-"]
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, bufsize=W * H * 64)
 
@@ -240,6 +254,10 @@ def main():
     tx = threading.Thread(target=read_xds)
     tx.start()
 
+    gr = {}
+    tp = threading.Thread(target=read_pts, args=(ffmpeg, src, fps, gr))
+    tp.start()
+
     t0 = time.time()
     # Décodage logiciel : ~4x plus rapide que -hwaccel auto (la recopie des
     # images depuis la carte graphique coûte plus qu'elle ne rapporte), et
@@ -250,6 +268,12 @@ def main():
         print(_j("j.mesure.decodage_logiciel_echec_code", a=rc, b=len(mean)), flush=True)
         mean, bright, diff, logo_bits, rc = read_video(ffmpeg, src, fps,
                                                        True)
+    tp.join()
+    if gr.get("fps") and mean:
+        # Émission à 24 images/s : relue sur la grille, où n° / cadence = temps réel
+        fps = gr["fps"]
+        print(_jr("j.mesure.grille", a=len(mean), b=f"{fps:.2f}"), flush=True)
+        mean, bright, diff, logo_bits, rc = read_video(ffmpeg, src, fps, False)
     ta.join()
     tx.join()
     # Les temps XDS partent du début du flux : même repère que les images
@@ -283,7 +307,8 @@ def main():
         audio_block_s=AUDIO_BLOCK / AUDIO_RATE,
         audio_offset=audio_offset,
         video_retard=retard,
-        fps=fps,
+        fps=float(fps),
+        **({"grille": True} if isinstance(fps, grille.Cadence) else {}),
     )
     print(_jr("j.mesure.termine_images", a=i, b=f"{time.time() - t0:.0f}", c=dst))
 

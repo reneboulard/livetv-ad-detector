@@ -42,6 +42,7 @@ _PY_WIN = r"C:\Program Files\Python311\python.exe"
 PYTHON = _PY_WIN if WINDOWS else sys.executable
 sys.path.insert(0, PROJET)
 import reglages                       # noqa: E402
+import scripts_usager                 # noqa: E402
 DOSSIER = reglages.donnees_outil("claude")
 TRAVAIL = os.path.join(DOSSIER, "travail")
 DONNEES = reglages.donnees()          # = PROJET tant que « donnees » est vide
@@ -68,6 +69,15 @@ _INTERDIT_CMD = re.compile(
     r"(?i)(\b(del|erase|rd|rmdir|rm|remove-item|ri|move-item|mv|move|"
     r"format|clear-content|set-content|out-file|invoke-webrequest|iwr|invoke-restmethod|irm|"
     r"curl|wget|start-bitstransfer|net\s+use|shutdown|stop-process|kill|taskkill|reg)\b)")
+
+
+# Scripts de l'utilisateur (scripts_usager.py) : exécutés avec les droits du
+# détecteur, donc jamais écrits ni lancés par l'assistant.
+_SCRIPTS_CMD = re.compile(r"(?i)apres_(analyse|validation|export)|scripts_usager")
+
+
+def _sep(cmd):
+    return cmd.replace("/", "\\").lower() if WINDOWS else cmd.replace("/", "\\")
 
 
 _SEP = r"\\" if WINDOWS else "/"
@@ -110,6 +120,8 @@ def niveau(outil, entree):
     for c in chemins:
         if any(z != os.sep and _dans(c, z) and not _projet(c) for z in ZONES):
             return "refuser", "les dossiers de vidéos sont interdits à l'assistant"
+    if outil in ECRITURE and any(_dans(c, scripts_usager.dossier()) for c in chemins):
+        return "refuser", "les scripts de l'utilisateur sont interdits à l'assistant"
     if outil in LECTURE:
         if not chemins:                                   # Glob/Grep sans chemin : dossier courant
             return "auto", ""
@@ -127,6 +139,8 @@ def niveau(outil, entree):
         vue = cmd.replace("/", "\\").lower() if WINDOWS else cmd
         if _INTERDIT_CMD.search(cmd) or any((z.lower() if WINDOWS else z) in vue for z in ZONES_CMD):
             return "refuser", "commande interdite (dossiers de vidéos, effacement, déplacement, réseau…)"
+        if _SCRIPTS_CMD.search(cmd) or _norm(scripts_usager.dossier()).replace("/", "\\") in _sep(cmd):
+            return "refuser", "les scripts de l'utilisateur sont interdits à l'assistant"
         if not re.match(r'(?i)^\s*(&\s*)?["\']?(' + re.escape(PYTHON) + (r'|python(\.exe)?|py)' if WINDOWS else r'|python3?)') + r'["\']?\s', cmd + " "):
             return "refuser", "seules les commandes Python sont permises"
         hors_guillemets = re.sub(r'"[^"]*"|\'[^\']*\'', '""', cmd)   # « ; » dans un texte entre guillemets : permis
@@ -378,7 +392,9 @@ TACHES = {
     "candidats": """Tâche « Tester les candidats » (panneau Claude de l'outil de validation).
 
 Outil à utiliser pour tout : "<PYTHON>" <PROJET>\\outil\\assistant_outils.py <commande>
-(une commande par appel ; pour « cv », donne au moins 600000 ms de délai à l'outil de commande).
+(une commande par appel ; pour « cv », donne 600000 ms de délai à l'outil de commande ; s'il dépasse
+ce délai et continue en arrière-plan, attends puis lis {travail}\\cv_resultat.txt :
+même résultat, fini quand la ligne VERDICT y est).
 
 1. `candidats` : liste les marques. Ne traite que les NOUVEAU. S'il n'y en a aucun, dis-le en une phrase et arrête.
 2. `preparer` (une fois).

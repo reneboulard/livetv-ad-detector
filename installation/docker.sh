@@ -275,7 +275,9 @@ VAAPI=$VAAPI
 RENDER_GID=${RENDER_GID:-109}
 #ASSISTANT=1
 #ASSISTANT_ACTIF=oui
-#ANTHROPIC_API_KEY="
+#CLAUDE_DETECTION=oui
+#ANTHROPIC_API_KEY=
+#CLAUDE_CODE_OAUTH_TOKEN="
   if [ "$ESSAI" = 1 ]; then printf '%s\n' "$CONTENU" | sed 's/^/   (essai) /'
   else printf '%s\n' "$CONTENU" > "$ENV"; chmod 600 "$ENV"; ok ".env écrit"; fi
 fi
@@ -417,12 +419,14 @@ if [ "$ESSAI" = 0 ]; then
 fi
 
 # ---------------------------------------------------------------- 7. Emby
+# Texte de remplacement de sed : sans cela, sed avale les « \ » d'un chemin Windows.
+pour_sed() { printf '%s' "$1" | sed 's/[\\&#]/\\&/g'; }
 etape "7. Brancher Emby (post-traitement : dépôt d'une demande dans $DONNEES/demandes)"
 if [ "$WSL" = 1 ] && printf '%s\n' "$DONNEES" | grep -q '^/mnt/[a-zA-Z]'; then
   DW=$(windows "$DONNEES")
   PS1="$DONNEES/demande.ps1"
   if [ "$ESSAI" = 0 ]; then
-    sed "s#^\\\$File = .*#\$File = \"${DW}demandes\"#" "$CODE/scripts_emby/demande.ps1" > "$PS1"
+    sed "s#^\\\$File = .*#\$File = \"$(pour_sed "${DW}demandes")\"#" "$CODE/scripts_emby/demande.ps1" > "$PS1"
   fi
   printf '%s\n' "   Emby sous Windows, Télé en direct > Post-traitement :"
   printf '%s\n' "     Application : powershell.exe"
@@ -432,7 +436,7 @@ if [ "$WSL" = 1 ] && printf '%s\n' "$DONNEES" | grep -q '^/mnt/[a-zA-Z]'; then
 else
   SH="$DONNEES/demande.sh"
   if [ "$ESSAI" = 0 ]; then
-    sed "s#^FILE=.*#FILE=\"$DONNEES/demandes\"#" "$CODE/scripts_emby/demande.sh" > "$SH"
+    sed "s#^FILE=.*#FILE=\"$(pour_sed "$DONNEES/demandes")\"#" "$CODE/scripts_emby/demande.sh" > "$SH"
     chmod 755 "$SH"
   fi
   printf '%s\n' "   Emby sous Linux (même machine), Télé en direct > Post-traitement (deux champs) :"

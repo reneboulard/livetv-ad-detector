@@ -17,6 +17,7 @@
 !outil/web/*.css
 !outils/*.py
 !scripts_emby/*
+!exemples_scripts/*.py
 !docker/entree.py
 !docker/Dockerfile
 **/__pycache__

@@ -162,6 +162,23 @@ if ($Desinstaller) {
         Faire 'règle du pare-feu retirée' { Get-NetFirewallRule -DisplayName $Tache | Remove-NetFirewallRule }
         Ok 'règle du pare-feu retirée'
     }
+    # Scripts de l'utilisateur (dossier « scripts », à côté du code) : mis à l'abri
+    # dans les données, où ils ne sont plus exécutés. Copie impossible : on s'arrête.
+    $Gardes = ''
+    $Perso = Join-Path $Dossier 'scripts'
+    if ((Test-Path -LiteralPath $Perso) -and (Get-ChildItem -LiteralPath $Perso -Force)) {
+        $Gardes = Join-Path $Donnees "scripts-sauvegardes-$(Get-Date -Format 'yyyyMMdd-HHmmss')"
+        if (-not $Essai) {
+            try {
+                New-Item -ItemType Directory -Force $Donnees -ErrorAction Stop | Out-Null
+                Copy-Item -LiteralPath $Perso -Destination $Gardes -Recurse -Force -ErrorAction Stop
+                $a = @(Get-ChildItem -LiteralPath $Perso -Recurse -File -Force).Count
+                $b = @(Get-ChildItem -LiteralPath $Gardes -Recurse -File -Force).Count
+                if ($a -ne $b) { throw "$b fichiers copiés sur $a" }
+            } catch { Arret "vos scripts n'ont pas pu être copiés dans $Gardes ($_) : le code n'est pas effacé" }
+        }
+        Ok "vos scripts sont gardés dans $Gardes (plus exécutés)"
+    }
     if (Test-Path $Dossier) {
         Faire "code retiré : $Dossier" { Remove-Item -Recurse -Force $Dossier }
         if ($Essai -or -not (Test-Path $Dossier)) { Ok "code retiré : $Dossier" }
@@ -170,6 +187,7 @@ if ($Desinstaller) {
     if (Test-Path $Donnees) {
         $n = (Get-ChildItem $Donnees -Recurse -File -ErrorAction SilentlyContinue | Measure-Object).Count
         Write-Host "   Données : $Donnees ($n fichiers : mesures, validations, profils, mot de passe…)"
+        if ($Gardes) { Write-Host '   Vos scripts gardés sont dans ce dossier : copiez-les ailleurs avant d''effacer les données.' }
         $r = 'n'
         if ([Environment]::UserInteractive -and -not $Essai) {
             try { $r = Read-Host '   Les effacer aussi ? Elles ne pourront pas être récupérées [o/N]' } catch { $r = 'n' }
@@ -211,14 +229,22 @@ if ($besoinAdmin -and -not $admin) {
 Ok ("droits : " + $(if ($admin) { 'administrateur' } else { 'utilisateur' }))
 
 # Un autre détecteur déjà en place sur cette machine ? (pas une mise à jour de $Dossier)
+# L'outil installé tourne en deux processus : celui de l'environnement Python (.venv,
+# dans $Dossier) et le vrai Python, qu'il lance et dont la commande ne cite pas $Dossier.
+function De-Ce-Dossier($p) {
+    if (-not $p) { return $false }
+    if ($p.CommandLine -like "*$Dossier*") { return $true }
+    $parent = Get-CimInstance Win32_Process -Filter "ProcessId=$($p.ParentProcessId)" -ErrorAction SilentlyContinue
+    return [bool]($parent -and $parent.ExecutablePath -like "$Dossier\*")
+}
 $autres = @()
 foreach ($p in Processus-Detecteur) {
-    if ($p.CommandLine -notlike "*$Dossier*") { $autres += "processus $($p.ProcessId) : $($p.CommandLine)" }
+    if (-not (De-Ce-Dossier $p)) { $autres += "processus $($p.ProcessId) : $($p.CommandLine)" }
 }
 $ecoute = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($ecoute) {
     $q = Get-CimInstance Win32_Process -Filter "ProcessId=$($ecoute.OwningProcess)" -ErrorAction SilentlyContinue
-    if (-not $q -or $q.CommandLine -notlike "*$Dossier*") {
+    if (-not (De-Ce-Dossier $q)) {
         $autres += "port $Port déjà utilisé par : $(if ($q) { $q.CommandLine } else { "pid $($ecoute.OwningProcess)" })"
     }
 }
@@ -377,8 +403,7 @@ else:
     }
     # Sans enregistrement dans les minuteries : le dossier par défaut d'Emby, s'il existe
     if (-not $Enregistrements -and $Emby) {
-        $defaut = Join-Path $Emby 'programdata\data\livetv
-ecordings'
+        $defaut = Join-Path $Emby 'programdata\data\livetv\recordings'
         if (Test-Path -LiteralPath $defaut -PathType Container) {
             $Enregistrements = $defaut; Ok "dossier d'enregistrement par défaut d'Emby : $defaut"
         }

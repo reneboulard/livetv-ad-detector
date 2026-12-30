@@ -15,6 +15,7 @@ import sys as _sys
 _sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)),
                                   "lib"))
 import numpy as np  # noqa: E402
+import grille  # noqa: E402
 import reglages  # noqa: E402
 from langues import j as _j, jr as _jr, traduire_message as _tm  # noqa: E402
 
@@ -81,6 +82,7 @@ def logo_presence(d, logo=None):
     # Cache : le calcul est le plus coûteux de la détection, et la
     # calibration relance la détection plusieurs fois sur les mêmes mesures.
     if logo is not None:
+        _vu(logo)
         key = "_pres_" + str(logo["_nom"])
         if key not in d:
             d[key] = _logo_gabarit(d, logo)
@@ -225,6 +227,7 @@ CONFIANCE = {
     "durée": "probable", "habillage": "probable", "saut": "probable",
     "modèle": "douteuse", "coupe": "douteuse", "repli-noirs": "douteuse",
     "xds": "douteuse", "noirs-seuls": "douteuse", "logo": "douteuse",
+    "claude": "probable",
     "bord": "bord",
 }
 
@@ -366,12 +369,11 @@ def detect_logo(d, fps, cuts, min_break, merge_gap, delay=0.0,
         # Seule la DERNIÈRE absence de logo peut aller jusqu'au bout du
         # fichier (un enregistrement plus court que prévu déplace la marge
         # de fin sur de vraies pauses). Elle y va si elle se termine dans
-        # la marge de fin, ou dans les NEXT_SHOW s qui la précèdent : le
-        # logo qui suit est alors celui de l'émission suivante.
+        # la marge de fin : le logo qui suit est alors celui de l'émission
+        # suivante. Plus tôt, c'est le programme qui reprend (un dernier
+        # segment peut durer moins de 5 min).
         last = i == len(merged) - 1
-        at_end = e > total - 1.0 or (last and (
-            e > total - max(post, 1.0)
-            or (s > pre and e > total - post - NEXT_SHOW)))
+        at_end = e > total - 1.0 or (last and e > total - max(post, 1.0))
         # Fin de l'émission précédente : le fichier commence avec le logo et
         # celui-ci disparaît sur un noir dans la marge de début. L'habillage
         # qui suit est une série de noirs rapprochés (≤ 8 s) ; le programme
@@ -650,7 +652,27 @@ def profile_names(tag, video):
 def fps_of(d):
     """Cadence enregistrée par measure.py (29,97 par défaut : anciennes
     mesures). CBFT est en 720p à 59,94 images/s."""
-    return float(d.get("fps", 30000 / 1001))
+    fps = float(d.get("fps", 30000 / 1001))
+    # mesure faite sur la grille (émission à 24 images/s) : grille.py
+    return grille.Cadence(fps) if "grille" in d and bool(d["grille"]) else fps
+
+
+# Cadences de la télévision : cinéma, Europe (DVB), Amérique du Nord (ATSC).
+CADENCES = (24000 / 1001, 25.0, 30000 / 1001, 50.0, 60000 / 1001)
+CADENCE_TOL = 0.02
+
+
+def cadence(fps):
+    """Cadence standard la plus proche. Celle d'un clip court est approximative
+    (60,28 pour 59,94) ; loin de toutes, la valeur elle-même, arrondie."""
+    c = min(CADENCES, key=lambda x: abs(x - fps))
+    return round(c if abs(c - fps) <= CADENCE_TOL * c else fps, 3)
+
+
+def meme_cadence(rep, fps):
+    """Un clip compte ses images : il ne vaut que pour une vidéo de sa cadence.
+    Un gabarit de logo (sans cadence) vaut pour toutes."""
+    return "fps" not in rep or cadence(float(rep["fps"])) == cadence(fps)
 
 
 # ------------------------------------------------------------ repères
@@ -659,6 +681,37 @@ def fps_of(d):
 # reperes\<INDICATIF>-<nom>.npz. Reconnus par l'EMPREINTE AUDIO (l'image
 # seule est trop banale), puis calés à l'image près par la luminance.
 REPERES_DIR = reglages.donnees("reperes")
+# Repères qui ont servi pendant la détection (trouvés et appliqués) : simple note,
+# sans effet sur la détection ; main() en garde la date (reperes\utilisation.json),
+# montrée dans l'écran Gestion pour juger si un repère sert encore.
+REPERES_VUS = set()
+
+
+def _vu(rep):
+    if "auto" not in rep:                  # empreintes : péremption à part (empreintes.py)
+        REPERES_VUS.add(str(rep.get("_nom", "")))
+
+
+def noter_utilisation(tag, noms, dossier=None):
+    """Date de dernière utilisation des repères `noms` (sans l'indicatif) de la chaîne."""
+    import datetime
+    import json
+    if not tag or not noms:
+        return
+    p = _os.path.join(dossier or REPERES_DIR, "utilisation.json")
+    try:
+        with open(p, encoding="utf-8") as f:
+            u = json.load(f)
+    except (OSError, ValueError):
+        u = {}
+    jour = datetime.date.today().isoformat()
+    u.setdefault("_debut", jour)
+    for n in noms:
+        u[f"{tag}-{n}"] = jour
+    with reglages.ecriture(p, encoding="utf-8") as f:
+        json.dump(u, f, ensure_ascii=False, indent=1, sort_keys=True)
+
+
 REPERE_R = 0.9          # corrélation audio minimale
 REP_IMG_FAIBLE = 0.9    # calage image à ±0,5 s jugé mauvais en dessous
 REP_IMG_LOIN = 4.0      # s : on cherche alors l'image jusque-là
@@ -737,6 +790,8 @@ def _find_image(d, fps, rep, t0, t1):
 def find_repere(d, fps, rep, t0, t1):
     """Meilleure occurrence du clip entre t0 et t1 (temps vidéo).
     Renvoie (début, fin, r) ou None."""
+    if not meme_cadence(rep, fps):
+        return None
     if str(rep.get("mode", "")) == "image":
         return _find_image(d, fps, rep, t0, t1)
     if "audio_fp" not in d:
@@ -864,6 +919,7 @@ def apply_reperes(breaks, d, fps, total, pre, post, reperes, surs=None,
                      if cote != "fin" else None)
                 if r and -avant <= r[0] - s <= 15.0 and r[1] < e - 5.0:
                     print(_jr("j.detect.repere_debut_pause_r", a=rep['_nom'], b=fmt(r[0]), c=f"{r[2]:.2f}", d=fmt(s), e=fmt(r[0])))
+                    _vu(rep)
                     s = r[0]
                     ouvert = True
                     if surs is not None:
@@ -884,6 +940,7 @@ def apply_reperes(breaks, d, fps, total, pre, post, reperes, surs=None,
                     r2 = find_repere(d, fps, rep, e, lim) if lim > e + 5.0 else None
                     if r2 and r2[0] > e:
                         print(_jr("j.detect.repere_au_retour_apres", a=rep['_nom'], b=fmt(r2[0]), c=f"{r2[2]:.2f}", d=fmt(e), e=fmt(r2[1])))
+                        _vu(rep)
                         r, e = r2, r2[1]
                 if r and r[0] > s and (abs(r[0] - e) <= 15.0
                                        or abs(r[1] - e) <= 15.0):
@@ -897,8 +954,10 @@ def apply_reperes(breaks, d, fps, total, pre, post, reperes, surs=None,
                         # séquence, pas à la fin du clip (deux films :
                         # fins 3 à 4 s trop tôt sinon).
                         print(_jr("j.detect.repere_au_retour_pause", a=rep['_nom'], b=fmt(r[0]), c=f"{r[2]:.2f}", d=fmt(e)))
+                        _vu(rep)
                     else:
                         print(_jr("j.detect.repere_au_retour_pause_2", a=rep['_nom'], b=fmt(r[0]), c=f"{r[2]:.2f}", d=fmt(e), e=fmt(r[1])))
+                        _vu(rep)
                         e = r[1]
                     if surs is not None:
                         surs.append(e)
@@ -911,6 +970,7 @@ def apply_reperes(breaks, d, fps, total, pre, post, reperes, surs=None,
                          if e - s > 60.0 else None)
                     if r and r[0] > s + 30.0:
                         print(_jr("j.detect.repere_dans_pause_r", a=rep['_nom'], b=fmt(r[0]), c=f"{r[2]:.2f}", d=fmt(e), e=fmt(r[1])))
+                        _vu(rep)
                         e = r[1]
                     elif ouvert:
                         # le bumper d'ouverture confirme déjà la pause
@@ -928,6 +988,7 @@ def apply_reperes(breaks, d, fps, total, pre, post, reperes, surs=None,
                 r = find_repere(d, fps, rep, max(0.0, s - 15.0), s + 25.0)
                 if r and abs(r[0] - s) <= 15.0:
                     print(_jr("j.detect.repere_debut_pause_finale", a=rep['_nom'], b=fmt(r[0]), c=f"{r[2]:.2f}", d=fmt(s), e=fmt(r[0])))
+                    _vu(rep)
                     s = r[0]
                     if surs is not None:
                         surs.append(s)
@@ -951,6 +1012,7 @@ def apply_reperes(breaks, d, fps, total, pre, post, reperes, surs=None,
         if h:
             ps = h[1]
             print(_jr("j.detect.repere_au_debut_r", a=rep['_nom'], b=fmt(h[0]), c=f"{h[2]:.2f}", d=fmt(ps)))
+            _vu(rep)
             # Une absence de logo qui entoure le clip s'arrête au clip : ce
             # qui suit est le programme (générique d'ouverture sans logo).
             # Aucune pause ne commence dans les 30 s qui suivent le clip.
@@ -968,6 +1030,7 @@ def apply_reperes(breaks, d, fps, total, pre, post, reperes, surs=None,
         if t and (not h or t[0] > h[1] + 60):
             pe = t[0]
             print(_jr("j.detect.repere_fin_r_hors", a=rep['_nom'], b=fmt(pe), c=f"{t[2]:.2f}", d=fmt(pe)))
+            _vu(rep)
             breaks = [(s, min(e, pe)) for s, e in breaks if s < pe]
             breaks = [b for b in breaks if b[1] - b[0] >= 5.0 or b[0] < 0.05
                       or b[1] >= pe - 0.05]
@@ -1177,6 +1240,16 @@ def xds_pauses(d, total):
     t = [float(x) for x in d["xds_t"]]
     noms = [str(n) for n in d["xds_nom"]]
     prog = [_xds.norm(n).startswith(key) for n in noms]
+    # Chaîne qui diffuse le titre exact, sans numéro de segment : un nom plus
+    # long est celui d'une AUTRE émission (« Titre » et « Titre : la suite »,
+    # diffusées l'une après l'autre), pas un segment. Seulement si le titre
+    # exact occupe la plus grande partie de l'enregistrement : les segments
+    # « TITRE P1 », « TITRE P2 » restent des noms du programme.
+    titre = _xds.norm(str(d.get("xds_titre", "")))
+    fins = t[1:] + [total]
+    if sum(b - a for a, b, n in zip(t, fins, noms)
+           if _xds.norm(n) == titre) > total / 2:
+        prog = [_xds.norm(n) == titre for n in noms]
     # Mauvaise réception : le nom du segment arrive corrompu (« DU »,
     # « P1-2026 », « TRxB »…) puis revient intact. L'automate ne rejoue
     # jamais le MÊME segment après une vraie pause (P1, puis P2…) : des noms
@@ -1305,6 +1378,12 @@ def apply_xds(breaks, d, fps, total, cuts, surs=(), src=None):
             c = x - XDS_LAG
         return max(0.0, min(total, c))
 
+    # Un XDS qui nomme chaque élément diffusé (TVA) a des pauses intérieures.
+    # Sans aucune, il ne donne que le nom de l'émission, pubs comprises
+    # (cas d'une chaîne américaine : le titre d'un bout à l'autre) : il ne prouve alors
+    # pas qu'une absence intérieure n'est pas une pause, et le nom ne change
+    # qu'après les pubs de la fin : il ne retarde pas le début de la dernière pause.
+    elements = any(A is not None and B is not None for A, B in xp)
     used, out = set(), []
     for k, (A, B) in enumerate(xp):
         lo = 0.0 if A is None else A - XDS_AVANT
@@ -1318,6 +1397,8 @@ def apply_xds(breaks, d, fps, total, cuts, surs=(), src=None):
                 A = None if s <= 0.05 else s      # limite détectée gardée
             if (k, 1) in recales:
                 B = None if e >= total - 1.0 else e
+            if not elements and A is not None and s < A - XDS_AVANT:
+                A = s                             # pubs avant le changement de nom
             if A is not None and sure(s, A) and not (
                     A - XDS_AVANT <= s <= A + XDS_APRES):
                 print(_jr("j.detect.xds_debut_pause_garde", a=fmt(s), b=fmt(A)))
@@ -1339,11 +1420,6 @@ def apply_xds(breaks, d, fps, total, cuts, surs=(), src=None):
             e = total if B is None else place(B, "end")
             print(_jr("j.detect.xds_pause_ajoutee", a=fmt(s), b=fmt(e)))
         out.append((s, e))
-    # Un XDS qui nomme chaque élément diffusé (TVA) a des pauses intérieures.
-    # Sans aucune, il ne donne que le nom de l'émission, pubs comprises
-    # (cas d'une chaîne américaine : le titre d'un bout à l'autre) : il ne prouve alors
-    # pas qu'une absence intérieure n'est pas une pause.
-    elements = any(A is not None and B is not None for A, B in xp)
     if not elements and len(used) < len(breaks):
         print(_jr("j.detect.xds_aucune_pause_interieure"))
     for i, (s, e) in enumerate(breaks):
@@ -1500,6 +1576,21 @@ def run_detection(d, fps=None, profile=None, audio_offset=None,
     if audio_offset is None:
         audio_offset = float(d.get("audio_offset", 0.0))
     total = len(d["mean"]) / fps
+    # Modèles de transition appris à une autre cadence (même chaîne reçue
+    # en 29,97 et en 59,94 i/s, par exemple par un tuner qui réencode) :
+    # leur longueur ne correspond pas, ils sont ignorés (noirs et coupes).
+    n_tpl = 2 * int(TPL_HALF * fps) + 1
+    if profile and any(profile.get("tpl_" + k) and len(profile["tpl_" + k]) != n_tpl
+                       for k in ("start", "end")):
+        profile = {k: v for k, v in profile.items()
+                   if not k.startswith("tpl_")}
+        print(_jr("j.detect.modeles_autre_cadence", a=f"{fps:.3f}"))
+    # Même raison pour les repères : seuls ceux de cette cadence servent.
+    n_rep = len(reperes or [])
+    reperes = [r for r in reperes or [] if meme_cadence(r, fps)]
+    if len(reperes) < n_rep:
+        print(_jr("j.detect.reperes_autre_cadence", a=n_rep - len(reperes),
+                  b=f"{cadence(fps):.2f}"))
     cuts = find_cuts(d, fps, audio_offset)
     delay = logo_delay if logo_delay is not None else \
         (profile or {}).get("logo_delay", 0.0)
@@ -1788,6 +1879,53 @@ def pauses_suspectes(breaks, d, fps, total, cuts, bornes=None, pubs=None,
     return out
 
 
+def suspectes_claude(sus, limites):
+    """Pauses où Claude ne voit aucune vraie limite, ni au début ni à la fin
+    (aide_claude.py) : suspectes, comme celles de pauses_suspectes (en place)."""
+    for x, l in zip(sus, limites or []):
+        if l and all((i or {}).get("sans_limite") for i in l):
+            x["suspecte"] = True
+            x["raisons"].append("aucune vraie limite aux deux bouts selon Claude")
+
+
+# Une pause écartée du .edl pour sa seule durée y revient si Claude est sûr de ses deux
+# bouts, avec deux limites. 153 enregistrements validés, 495 vraies pauses : la plus courte
+# fait 122 s, et 0,2 % font moins de 0,5 fois la plus courte connue quand la chaîne n'a
+# qu'un enregistrement validé. 7 fausses pauses connues sur 8 : 46 à 107 s.
+CLAUDE_DUREE = 0.5       # au moins cette part de la plus courte pause validée de la chaîne
+CLAUDE_DUREE_MIN = 120.0 # … et au moins ces secondes
+
+
+def _confirmable(x, dmin):
+    """Pause « suspecte » que Claude peut faire revenir dans le .edl (confirmees_claude)."""
+    c = x.get("criteres") or {}
+    return bool(x["suspecte"] and dmin > 0 and c.get("duree") and not c.get("espace")
+                and not c.get("gabarit") and x["duree"] >= max(CLAUDE_DUREE * dmin, CLAUDE_DUREE_MIN))
+
+
+def hors_edl(sus, bornes):
+    """Rangs des pauses suspectes que Claude ne peut pas faire revenir dans le .edl en les
+    confirmant : ses questions vont d'abord aux autres (aide_claude.limites_a_soumettre)."""
+    dmin = float((bornes or {}).get("pause_min") or 0.0)
+    return {i for i, x in enumerate(sus) if x["suspecte"] and not _confirmable(x, dmin)}
+
+
+def confirmees_claude(sus, limites, bornes):
+    """Pauses « suspectes » seulement parce que plus courtes que celles de la chaîne, mais
+    dont Claude est sûr des deux bouts : plus suspectes (en place). Leurs rangs. Une pause
+    trop proche d'une autre, ou hors des habitudes de son émission, reste suspecte."""
+    dmin = float((bornes or {}).get("pause_min") or 0.0)
+    out = []
+    for i, (x, l) in enumerate(zip(sus, limites or [])):
+        if not _confirmable(x, dmin):
+            continue
+        if l and all((k or {}).get("confirme") or (k or {}).get("origine") == "claude" for k in l):
+            x["suspecte"], x["confirmee"] = False, True
+            x["raisons"] = []
+            out.append(i)
+    return out
+
+
 # Rognage du .edl (2026-12-10, règle « A »). Le .edl sert à
 # regarder AVANT la validation : une pause qui déborde fait sauter du programme,
 # alors qu'une pause un peu trop courte ne fait voir que quelques secondes de
@@ -1802,13 +1940,21 @@ EDL_FIN = 15.0           # dernière pause : commence au plus tôt 15 s avant la
 EDL_MIN = 5.0            # une pause rognée à moins de 5 s n'est pas écrite
 
 
-def rogner_edl(pauses, niveaux, total, pre, gabarit=None, bornes=None, horaire=False):
+def rogner_edl(pauses, niveaux, total, pre, gabarit=None, bornes=None, horaire=False,
+               fin_prevue=None, fin_confirmee=False):
     """Bornes à écrire dans le .edl pour chaque pause : [(début, fin, raisons)].
     `niveaux` : [(niveau du début, niveau de la fin)] (« sûre », « probable »,
     « douteuse », « bord » ou None). `horaire` : `pre` est la marge réelle de la
     minuterie d'Emby (le programme ne commence pas plus de HORAIRE_AVANCE s
-    avant) ; sans gabarit, une 1re pause qui finit avant est prolongée."""
-    rang = {"douteuse": 0, "probable": 1, "sûre": 2}
+    avant) ; sans gabarit, une 1re pause qui finit avant est prolongée.
+    `fin_prevue` : heure de fin prévue (s dans le fichier). Couper la fin trop tôt fait
+    manquer le programme, trop tard ne montre que de la pub : une dernière pause qui
+    commence avant n'est écrite qu'à partir de là, sauf si son début est confirmé
+    (`fin_confirmee`).
+    Une limite « sûre » ou « probable » est toujours écrite telle quelle : seules les
+    autres sont rognées (mesuré sur 80 enregistrements : les rogner laissait voir 6 min
+    de pub de plus et ne protégeait que quelques secondes d'émission)."""
+    fiable = {"probable", "sûre"}
     out = []
     for (s, e), (nd, nf) in zip(pauses, niveaux):
         a = b = 0.0
@@ -1822,13 +1968,12 @@ def rogner_edl(pauses, niveaux, total, pre, gabarit=None, bornes=None, horaire=F
             raisons.append("limite douteuse")
         if not debut and not fin:
             m = (gabarit or {}).get("pause_max") or (bornes or {}).get("pause_max")
-            if m:
+            if m and not (nd in fiable and nf in fiable):
                 exces = (e - s - a - b) - EDL_PLAFOND * float(m)
                 if exces > 0:
-                    ra, rb = rang.get(nd, 1), rang.get(nf, 1)
-                    if ra < rb:
+                    if nf in fiable:
                         a += exces
-                    elif rb < ra:
+                    elif nd in fiable:
                         b += exces
                     else:
                         a += exces / 2
@@ -1839,7 +1984,7 @@ def rogner_edl(pauses, niveaux, total, pre, gabarit=None, bornes=None, horaire=F
                 lim = float(gabarit["debut"]) + EDL_DEBUT
             else:
                 lim = pre + EDL_DEBUT_MARGE
-            if e > lim:
+            if e > lim and nf not in fiable:
                 b = max(b, e - lim)
                 raisons.append("finit après le début habituel du programme")
             elif (horaire and (gabarit or {}).get("debut") is None
@@ -1847,13 +1992,25 @@ def rogner_edl(pauses, niveaux, total, pre, gabarit=None, bornes=None, horaire=F
                 b = e - pre                     # négatif : pause prolongée
                 raisons.append("programme détecté plus de "
                                f"{HORAIRE_AVANCE:.0f} s avant l'horaire")
-        if fin and not debut and (gabarit or {}).get("fin") is not None:
+        if fin and not debut and nd not in fiable and (gabarit or {}).get("fin") is not None:
             lim = float(gabarit["fin"]) - EDL_FIN
             if s < lim:
                 a = max(a, lim - s)
                 raisons.append("commence avant la fin habituelle du programme")
+        if (fin and not debut and fin_prevue is not None and not fin_confirmee
+                and nd not in fiable and s + a < fin_prevue):
+            a = fin_prevue - s
+            raisons.append("commence avant l'heure de fin prévue, sans confirmation")
         out.append((s + a, e - b, raisons))
     return out
+
+
+def fin_prevue(minut, total):
+    """Heure de fin prévue par la minuterie d'Emby, en secondes dans le fichier (None si
+    inconnue). Fichier plus court que prévu : comptée depuis sa fin."""
+    if not minut or not minut.get("duree"):
+        return None
+    return min(minut["pre"] + minut["duree"], total - minut["post"])
 
 
 def write_pauses_json(path, video, tag, d, fps, total, profile, breaks, sus,
@@ -1982,6 +2139,7 @@ def main():
             bumper = emissions.bumper_pour(a.profile, group_of(a.video), meta_b)
         except Exception as ex:
             print(_j("j.detect.bumper_emission_indisponible", a=ex))
+    REPERES_VUS.clear()
     breaks, raw, cuts, total = run_detection(
         d, a.fps, profile, a.audio_offset, a.logo_delay, a.pre_padding,
         a.post_padding, a.mode, a.min_break, a.merge_gap,
@@ -1989,28 +2147,15 @@ def main():
         reperes=None if a.calibrate else load_reperes(
             a.profile, group_of(a.video) if a.video else None),
         grille=a.profile in GRI_CHAINES, infos=infos, bumper=bumper)
-
-    if a.calibrate:
-        if not (a.ref and raw):
-            raise SystemExit("--calibrate demande --ref et un logo détecté")
-        prof = build_profile(d, a.fps, raw, read_edl(a.ref), total,
-                             a.pre_padding, a.post_padding)
-        os.makedirs(prof_dir, exist_ok=True)
-        path = os.path.join(prof_dir, a.calibrate + ".json")
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(prof, f)
-        print(_jr("j.detect.profil_enregistre_delai_logo", a=a.calibrate, b=f"{prof.get('logo_delay', 0):.1f}", c=prof['n_start'], d=prof['n_end'], e=path))
-        print(_jr("j.detect.relancez_avec_profile", a=a.calibrate))
-        return
-
-    # Pauses suspectes : absentes du .edl (visionnement), gardées dans le
-    # .VPrj et le .pauses.json (validation). Rien ici ne doit faire échouer
-    # la détection : au moindre souci, toutes les pauses vont dans le .edl.
-    sus = [{"suspecte": False, "raisons": [], "duree": round(e - s, 2),
-            "espace": None, "pub_s": None, "grille": None} for s, e in breaks]
-    bornes, biblio, gabarit = None, {"n": 0}, None
+    if a.profile and not a.calibrate and REPERES_VUS:
+        try:                         # simple note pour l'écran Gestion, jamais bloquante
+            noter_utilisation(a.profile, sorted(REPERES_VUS))
+        except Exception:
+            pass
+    # De quoi juger les pauses suspectes (plus bas, et avant les questions à Claude).
+    bornes, biblio, gabarit, juger = None, {"n": 0}, None, None
     try:
-        if a.profile:
+        if a.profile and not a.calibrate:
             pb = os.path.join(prof_dir, "bornes.json")
             if os.path.exists(pb):
                 with open(pb, encoding="utf-8") as f:
@@ -2032,11 +2177,57 @@ def main():
             if bornes or gabarit:
                 import ephemeres
                 pubs, biblio = ephemeres.intervalles(d, sauf=nom)
-            sus = pauses_suspectes(breaks, d, a.fps, total, cuts, bornes, pubs,
-                                   biblio.get("n", 0), a.profile in GRI_CHAINES,
-                                   a.pre_padding, a.post_padding, gabarit)
+
+            def juger(br):
+                return pauses_suspectes(br, d, a.fps, total, cuts, bornes, pubs,
+                                        biblio.get("n", 0), a.profile in GRI_CHAINES,
+                                        a.pre_padding, a.post_padding, gabarit)
     except Exception as ex:
         print(_jr("j.detect.pauses_suspectes_controle_impossible", a=ex))
+
+    def tard(br):
+        try:
+            return hors_edl(juger(br), bornes) if juger else ()
+        except Exception:            # ordre des questions seulement : jamais bloquant
+            return ()
+    # Aide de Claude (facultative, aide_claude.py) : jamais bloquante.
+    if a.video and a.profile and not a.calibrate and infos.get("limites"):
+        try:
+            import aide_claude
+            if aide_claude.active() and os.path.exists(a.video):
+                breaks = aide_claude.ameliorer(
+                    breaks, infos["limites"], d, a.fps, cuts, total, a.video, a.profile,
+                    os.path.splitext(os.path.basename(a.video))[0], minut, tard)
+        except Exception as ex:
+            print(_jr("j.claude.erreur", a=ex))
+
+    if a.calibrate:
+        if not (a.ref and raw):
+            raise SystemExit("--calibrate demande --ref et un logo détecté")
+        prof = build_profile(d, a.fps, raw, read_edl(a.ref), total,
+                             a.pre_padding, a.post_padding)
+        os.makedirs(prof_dir, exist_ok=True)
+        path = os.path.join(prof_dir, a.calibrate + ".json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(prof, f)
+        print(_jr("j.detect.profil_enregistre_delai_logo", a=a.calibrate, b=f"{prof.get('logo_delay', 0):.1f}", c=prof['n_start'], d=prof['n_end'], e=path))
+        print(_jr("j.detect.relancez_avec_profile", a=a.calibrate))
+        return
+
+    # Pauses suspectes : absentes du .edl (visionnement), gardées dans le
+    # .VPrj et le .pauses.json (validation). Rien ici ne doit faire échouer
+    # la détection : au moindre souci, toutes les pauses vont dans le .edl.
+    sus = [{"suspecte": False, "raisons": [], "duree": round(e - s, 2),
+            "espace": None, "pub_s": None, "grille": None} for s, e in breaks]
+    try:
+        if juger:
+            sus = juger(breaks)
+    except Exception as ex:
+        print(_jr("j.detect.pauses_suspectes_controle_impossible", a=ex))
+    suspectes_claude(sus, infos.get("limites"))
+    for i in confirmees_claude(sus, infos.get("limites"), bornes):
+        print(_jr("j.claude.pause_confirmee", a=fmt(breaks[i][0]), b=fmt(breaks[i][1]),
+                  c=f"{sus[i]['duree']:.0f}", d=f"{bornes['pause_min']:.0f}"))
     surs = [b for b, x in zip(breaks, sus) if not x["suspecte"]]
     for (s, e), x in zip(breaks, sus):
         if x["suspecte"]:
@@ -2051,7 +2242,10 @@ def main():
         niv = [tuple(matin.niveau_limite(a.profile or "", i["origine"], stats)[0] for i in l)
                if l else (None, None) for l in lim]
         rog = rogner_edl(breaks, niv, total, a.pre_padding, gabarit, bornes,
-                         horaire=bool(minut) and not bornes)
+                         horaire=bool(minut) and not bornes,
+                         fin_prevue=fin_prevue(minut, total),
+                         fin_confirmee=bool(lim and lim[-1] and (
+                             lim[-1][0].get("confirme") or lim[-1][0]["origine"] == "claude")))
         surs = []
         for (s, e), x, (s2, e2, r) in zip(breaks, sus, rog):
             if x["suspecte"]:

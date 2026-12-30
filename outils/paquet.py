@@ -17,10 +17,10 @@ import sys
 import zipfile
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-GARDER = ["LICENSE", "*.py", "requirements.txt", "config.exemple.json", "LICENCES-TIERS.md", "GUIDE.md", "GUIDE.en.md", "ASSISTANT.md", "API.md", "API.en.md",
+GARDER = ["LICENSE", "*.py", "requirements.txt", "config.exemple.json", "LICENCES-TIERS.md", "GUIDE.md", "GUIDE.en.md", "CHANGELOG.md", "CHANGELOG.en.md", "ASSISTANT.md", "API.md", "API.en.md",
           "langues/*.json",
           "outil/*.py", "outil/*.vbs", "outil/web/*.html", "outil/web/*.js", "outil/web/*.css", "outil/*.cmd",
-          "outils/*.py", "scripts_emby/*", "installation/*", "docker/Dockerfile", "docker/entree.py",
+          "outils/*.py", "scripts_emby/*", "exemples_scripts/*.py", "installation/*", "docker/Dockerfile", "docker/entree.py",
           "docker/docker-compose.yml", "docker/docker-compose.emby.yml","docker/.env.exemple", ".dockerignore"]
 JAMAIS = ["*.bak*", "config.json", "acces.json", "*.npz", "*.VPrj", "*.edl", "*.ts", "*.mp4",
           "docker/.env", "*/__pycache__/*",

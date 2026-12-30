@@ -55,6 +55,9 @@ for v in sorted(glob.glob(os.path.join(matin.VER, "*.VPrj"))):
         continue
     d = matin.load_npz(name, meta)
     fps = detect.fps_of(d)
+    if not detect.meme_cadence(clip, fps):
+        print(f"\n== {name[:60]}  autre cadence ({detect.cadence(fps):.2f}) : le repère n'y sert pas")
+        continue
     total = len(d["mean"]) / fps
     ref = detect.read_vprj(v)
     print(f"\n== {name[:60]}  (durée {total:.0f} s)")

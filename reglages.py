@@ -11,7 +11,35 @@ import contextlib
 import json
 import os
 import re
+import sys
 import time
+
+
+def _sans_fenetre():
+    """Windows, lancé sans console (pythonw.exe : tâche planifiée, ou Emby réglé
+    par l'assistant de configuration) : chaque ffmpeg ouvrirait sa propre fenêtre.
+    Tout programme lancé l'est alors sans fenêtre, et par python.exe, dont la
+    console cachée sert aussi à ses propres enfants. Sans effet dans un terminal."""
+    if os.name != "nt":
+        return
+    import ctypes
+    import subprocess
+    dossier, nom = os.path.split(sys.executable or "")
+    if nom.lower() == "pythonw.exe" and os.path.isfile(os.path.join(dossier, "python.exe")):
+        sys.executable = os.path.join(dossier, "python.exe")
+    ctypes.windll.kernel32.GetConsoleWindow.restype = ctypes.c_void_p
+    if ctypes.windll.kernel32.GetConsoleWindow() or hasattr(subprocess.Popen, "sans_fenetre"):
+        return
+    init = subprocess.Popen.__init__
+
+    def lancer(self, *a, **k):
+        k["creationflags"] = k.get("creationflags", 0) | subprocess.CREATE_NO_WINDOW
+        init(self, *a, **k)
+    subprocess.Popen.__init__ = lancer
+    subprocess.Popen.sans_fenetre = True
+
+
+_sans_fenetre()
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 FICHIER = os.environ.get("DETECTEUR_CONFIG") or os.path.join(ROOT, "config.json")
@@ -59,6 +87,9 @@ DEFAUTS = {
     "delai_logo_defaut": 4.0,
     "pause_min_defaut": 120.0,
     "reparation_auto": True,         # QSF d'un flux abîmé (si « videoredo »)
+    # Dossier des scripts de l'utilisateur (scripts_usager.py) ; vide : <code>/scripts.
+    # Jamais lu dans reglages-outil.json, que l'outil web peut écrire.
+    "scripts": "",
     "synchro": False,                # copier affiches et .nfo vers la bibliothèque
     "synchro_exclusions": [],        # émissions jamais copiées vers la bibliothèque
     # Recalcul des profils après validation (recalcul.py)
@@ -76,10 +107,14 @@ DEFAUTS = {
     # Coupure automatique des pubs après l'analyse (coupure.py) : « non » ;
     # « a_cote » : copie sans pubs à côté de l'original ; « remplacer » : la copie
     # vérifiée remplace l'original (qui part à la corbeille ou dans « à effacer ») ;
-    # « chapitre » : rien n'est coupé, copie <nom>.mkv sans réencodage avec un
+    # « chapitre » : rien n'est coupé, copie <nom> - chapitres.mkv sans réencodage avec un
     # chapitre au début de chaque segment d'émission (chapitres.py).
     "coupe_auto": "non",
+    # Aide de Claude à la détection (aide_claude.py) : au plus 8 limites douteuses par
+    # heure de vidéo soumises à Claude (Opus), avec l'abonnement Claude ou une clé API.
+    "claude_detection": False,
     "coupe_suffixe": " - sans pub",  # mode « a_cote » : <nom><suffixe>.mp4
+    "chapitre_suffixe": " - chapitres",  # mode « chapitre » : <nom><suffixe>.mkv
     "coupe_profil": "",              # profil d'encodage ; vide : celui de l'export
     # Accès à l'outil web (outil\acces.py)
     "ecoute": "127.0.0.1",           # adresse d'écoute ; « 0.0.0.0 » : tout le réseau
@@ -173,7 +208,8 @@ def _fichier_outil(valeurs):
 # (dict(…, **a, **b) plantait quand une clé était à la fois dans les deux.)
 _conf, _env_v = _lire(), _env()
 FICHIER_OUTIL = _fichier_outil({**DEFAUTS, **_conf, **_env_v})
-_VALEURS = {**DEFAUTS, **_conf, **_lire(FICHIER_OUTIL), **_env_v}
+_VALEURS = {**DEFAUTS, **_conf, **{k: v for k, v in _lire(FICHIER_OUTIL).items() if k != "scripts"},
+            **_env_v}
 
 
 def fichier_modifiable():
@@ -189,7 +225,7 @@ def fichier_modifiable():
 
 def _ecrivable(chemin):
     """Vrai essai d'écriture. Sous Windows, os.access ne lit que l'attribut
-    « lecture seule », pas les droits (ACL) : C:\Program Files passait pour
+    « lecture seule », pas les droits (ACL) : « Program Files » passait pour
     modifiable et l'outil échouait sur la sauvegarde de config.json."""
     try:
         if os.path.isdir(chemin):

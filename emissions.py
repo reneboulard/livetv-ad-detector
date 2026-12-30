@@ -81,15 +81,73 @@ def regler(tag, groupe, fmt):
     if not groupe or groupe == "films":
         return False
     tout = _lire("emissions.json")
-    avant = (tout.get(cle(tag, groupe)) or {}).get("format")
-    tout[cle(tag, groupe)] = {"format": fmt, "date": datetime.date.today().isoformat()}
+    x = tout.get(cle(tag, groupe)) or {}
+    avant = x.get("format")
+    # les autres clés de l'émission (règle de validation) sont gardées
+    tout[cle(tag, groupe)] = {**x, "format": fmt, "date": datetime.date.today().isoformat()}
     _ecrire("emissions.json", tout)
     return avant != fmt
 
 
-def gabarit_calcul(files):
-    """Gabarit appris sur des révisions (dicts de matin.prepare : ref, total)."""
+# Règle de validation d'une émission régulière : où l'usager met ses bumpers et
+# son générique d'ouverture (dans la pause ou dans l'émission). Aide à valider
+# chaque épisode de la même façon ; la détection ne s'en sert pas.
+BUMPERS = ("pause", "emission", "aucun")
+GENERIQUE = ("emission", "pause")
+
+
+def regle_de(tag, groupe):
+    """{"bumpers", "generique", "regle_date"} choisis par l'usager (clés absentes
+    si pas encore choisies) ; {} pour un film ou une émission sans nom."""
+    if not groupe or groupe == "films":
+        return {}
+    x = _lire("emissions.json").get(cle(tag, groupe)) or {}
+    return {k: x[k] for k in ("bumpers", "generique", "regle_date") if k in x}
+
+
+def regler_regle(tag, groupe, bumpers=None, generique=None):
+    """Enregistre la règle de validation de l'émission (None : inchangé).
+    Rend True si elle a changé."""
+    if bumpers is not None and bumpers not in BUMPERS:
+        raise ValueError(f"règle des bumpers inconnue : {bumpers}")
+    if generique is not None and generique not in GENERIQUE:
+        raise ValueError(f"règle du générique inconnue : {generique}")
+    if not groupe or groupe == "films" or (bumpers is None and generique is None):
+        return False
+    tout = _lire("emissions.json")
+    x = dict(tout.get(cle(tag, groupe)) or {})
+    avant = (x.get("bumpers"), x.get("generique"))
+    if bumpers is not None:
+        x["bumpers"] = bumpers
+    if generique is not None:
+        x["generique"] = generique
+    if (x.get("bumpers"), x.get("generique")) == avant:
+        return False
+    x["regle_date"] = datetime.date.today().isoformat()
+    tout[cle(tag, groupe)] = x
+    _ecrire("emissions.json", tout)
+    return True
+
+
+def _horaire(meta):
+    """(début, fin) prévus de l'émission, en secondes dans le fichier, d'après la
+    minuterie d'Emby gardée dans la fiche ; (None, None) si elle est inconnue."""
+    e = (meta or {}).get("emby") or {}
+    try:
+        pre = float(e["pre"])
+    except (KeyError, TypeError, ValueError):
+        return None, None
+    return pre, (pre + float(e["duree"]) if e.get("duree") else None)
+
+
+def gabarit_calcul(files, metas=None):
+    """Gabarit appris sur des révisions (dicts de matin.prepare : ref, total).
+    `debut` et `fin` sont en temps du fichier ; `debut_h` et `fin_h`, par rapport à
+    l'horaire (médiane des épisodes) : seuls ceux-là restent justes quand la marge
+    d'enregistrement change (gabarit_pour)."""
+    import statistics
     deb, fin, dur, seg, nb = [], [], [], [], []
+    deb_h, fin_h = [], []       # par rapport à l'horaire (marges d'Emby), si connu
     for f in files:
         r = sorted(f["ref"])
         t = f["total"]
@@ -97,13 +155,20 @@ def gabarit_calcul(files):
         nb.append(len(dedans))
         dur += [b - a for a, b in dedans]
         seg += [r[i + 1][0] - r[i][1] for i in range(len(r) - 1)]
+        h0, h1 = _horaire((metas or {}).get(f.get("name")))
         if r and r[0][0] <= 1.0:
             deb.append(r[0][1])
+            if h0 is not None:
+                deb_h.append(r[0][1] - h0)
         if r and r[-1][1] >= t - 1.0:
             fin.append(r[-1][0])
+            if h1 is not None:
+                fin_h.append(r[-1][0] - h1)
     if not dur or not seg:
         return None
     return {"debut": round(max(deb), 2) if deb else None, "fin": round(min(fin), 2) if fin else None,
+            "debut_h": round(statistics.median(deb_h), 2) if deb_h else None,
+            "fin_h": round(statistics.median(fin_h), 2) if fin_h else None,
             "pause_min": round(min(dur), 2), "pause_max": round(max(dur), 2),
             "segment_min": round(min(seg), 2), "nombre": [min(nb), max(nb)], "episodes": len(files)}
 
@@ -119,7 +184,7 @@ def gabarits_chaine(tag, files, metas):
         if fmt != REGULIERE:
             continue
         eps = [f for f in eps if not (metas.get(f["name"]) or {}).get("special")]
-        gab = gabarit_calcul(eps)
+        gab = gabarit_calcul(eps, metas)
         if not gab:
             continue
         gab["date"] = datetime.date.today().isoformat()
@@ -139,7 +204,16 @@ def gabarit_pour(tag, groupe, meta=None):
         return None
     if format_de(tag, groupe, meta)[0] != REGULIERE:
         return None
-    return _lire("gabarits.json").get(cle(tag, groupe))
+    gab = _lire("gabarits.json").get(cle(tag, groupe))
+    if gab:
+        # Début et fin habituels ramenés dans CE fichier : heure prévue + écart habituel.
+        gab = dict(gab)
+        h0, h1 = _horaire(meta)
+        if h0 is not None and gab.get("debut_h") is not None:
+            gab["debut"] = round(h0 + gab["debut_h"], 2)
+        if h1 is not None and gab.get("fin_h") is not None:
+            gab["fin"] = round(h1 + gab["fin_h"], 2)
+    return gab
 
 
 def bumper_pour(tag, groupe, meta=None):
@@ -179,6 +253,7 @@ def emissions_chaine(tag, metas):
     out = []
     for g, x in sorted(vus.items()):
         fmt, orig = format_de(tag, g, x.pop("meta"))
-        x.update(format=fmt, origine=orig, gabarit=gabs.get(cle(tag, g)) if fmt == REGULIERE else None)
+        x.update(format=fmt, origine=orig, gabarit=gabs.get(cle(tag, g)) if fmt == REGULIERE else None,
+                 regle=regle_de(tag, g))
         out.append(x)
     return out

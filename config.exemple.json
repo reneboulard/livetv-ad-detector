@@ -31,6 +31,7 @@
   "vaapi_peripherique": "/dev/dri/renderD128",
   "coupe_auto": "non",
   "coupe_suffixe": " - sans pub",
+  "chapitre_suffixe": " - chapitres",
   "coupe_profil": "",
   "ecoute": "127.0.0.1",
   "port": 8765,

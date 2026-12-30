@@ -48,6 +48,18 @@ def mot_de_passe():
         print(f"Mot de passe refusé : {ex}", flush=True)
 
 
+def claude():
+    """Compose transmet une variable vide quand elle n'est pas remplie : elle est
+    retirée, pour que Claude ne la prenne pas pour une clé. Aucune valeur au journal."""
+    noms = ("ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN")
+    for n in noms:
+        if not os.environ.get(n, "").strip():
+            os.environ.pop(n, None)
+    if all(n in os.environ for n in noms):
+        print("Claude : clé API et jeton d'abonnement donnés tous les deux ; la clé API "
+              "l'emporte (facturée). Gardez-en un seul.", flush=True)
+
+
 def versions():
     """Au journal : les versions dont dépendent les mesures."""
     import platform
@@ -61,6 +73,7 @@ def versions():
 
 
 def main():
+    claude()
     versions()
     preparer()
     mot_de_passe()

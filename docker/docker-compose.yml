@@ -9,7 +9,7 @@ services:
       context: ..
       dockerfile: docker/Dockerfile
       args:
-        ASSISTANT: "${ASSISTANT:-0}"     # 1 : ajoute l'assistant Claude (clé API requise)
+        ASSISTANT: "${ASSISTANT:-0}"     # 1 : ajoute le module de Claude (clé API ou jeton requis)
         VAAPI: "${VAAPI:-0}"             # 1 : pilotes VA-API (export par carte AMD ou Intel, Linux)
     image: detecteur:local
     container_name: detecteur
@@ -46,7 +46,10 @@ services:
       DETECTEUR_MOT_DE_PASSE: "${MOT_DE_PASSE:-}"
       DETECTEUR_MOT_DE_PASSE_FICHIER: "${MOT_DE_PASSE_FICHIER:-}"
       DETECTEUR_ASSISTANT: "${ASSISTANT_ACTIF:-non}"
+      DETECTEUR_CLAUDE_DETECTION: "${CLAUDE_DETECTION:-non}"
+      # Connexion à Claude : l'une OU l'autre (clé API, ou jeton d'abonnement)
       ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
+      CLAUDE_CODE_OAUTH_TOKEN: "${CLAUDE_CODE_OAUTH_TOKEN:-}"
     volumes:
       - "${DONNEES:-./donnees}:/donnees"
       - "${ENREGISTREMENTS:?indiquer ENREGISTREMENTS dans .env}:/enregistrements"

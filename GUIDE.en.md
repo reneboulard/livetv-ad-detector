@@ -56,7 +56,8 @@ everything is learned from **your** validated recordings.
   length of the breaks).
 
 Everything happens on your machine: nothing is sent elsewhere (except, if you
-turn it on, the [Claude assistant](#claude-assistant-optional)).
+turn them on, the [Claude assistant](#claude-assistant-optional) or
+[Claude's help with detection](#claudes-help-with-detection-optional)).
 
 ## Do you have to validate?
 
@@ -113,6 +114,19 @@ hour of 720p: measuring takes about 1 minute on a recent desktop processor
 (12 cores), 7 to 8 minutes on a small 4-core processor; an ad-free copy, from a
 few minutes (graphics card or fast processor) to half an hour.
 
+Below the minimum, it works, with caveats. Tried on a Raspberry Pi 5 (4 ARM
+64-bit cores, 4 GB, Raspberry Pi OS / Debian 12, with Emby): measuring one hour
+in 4 to 5 minutes (H.264 720p30) or 7 to 8 minutes (720p59.94), 0.4 to 0.5 GB
+per analysis. Caveats:
+
+- one thing at a time: if Emby transcodes in software during an analysis, the
+  two compete for the 4 cores; the analysis slows down and playback may
+  stutter. Prefer direct play (for example a tuner that already delivers H.264
+  that your players play as is);
+- no hardware H.264 encoder: avoid exports and ad-free copies, which re-encode
+  the whole video; the [chaptered copy](#chaptered-copy), without re-encoding,
+  is fine.
+
 ## Where to get the versions
 
 The versions are published on GitHub, with no account and no invitation:
@@ -120,6 +134,16 @@ The versions are published on GitHub, with no account and no invitation:
 Each version has the code archive `detecteur-<version>.tar.gz`, `SHA256SUMS`,
 its signature `SHA256SUMS.sig` and the public key `signataires`: download all
 four into the same folder.
+
+A version marked **« Pre-release »** is a test version, signed the same way:
+updates (`--update`, `-Update`) never take it on their own. To try it, give
+its tag (`--version v2026.12.21-abc1234`, `-Version …`); an update without
+`--version` then brings you back to the latest official version.
+
+Test versions are in the
+[list of all versions](https://github.com/reneboulard/livetv-ad-detector/releases).
+They contain the latest fixes, being validated before the next official
+version.
 
 The fingerprint of the key in `signataires` must be this one: it is what
 proves that the files really come from the author.
@@ -339,7 +363,8 @@ sudo sh /opt/detecteur/installation/ubuntu.sh --desinstaller
 Removes the `detecteur` service (only if it runs this folder) and the code; the
 data (`/var/lib/detecteur`) is deleted only after confirmation. Copy the
 script elsewhere first if you want to keep it: it is in the removed folder.
-Emby is not modified: clear its post-processing yourself. The `.edl` files
+Your own scripts (`scripts` folder) are copied into the data folder,
+`scripts-sauvegardes-<date>`, before the code is removed. Emby is not modified: clear its post-processing yourself. The `.edl` files
 already written stay next to the videos.
 
 ### Ubuntu: what the script does, step by step
@@ -361,7 +386,7 @@ already written stay next to the videos.
    detection works, but measurements taken with two different ffmpeg versions
    may differ slightly. Check: `/opt/detecteur/bin/ffmpeg -version`.
 6. **Python environment**: `python3 -m venv /opt/detecteur/.venv`, then
-   `pip install -r requirements.txt` (numpy); with `--assistant`, also
+   `pip install -r requirements.txt` (numpy, Pillow); with `--assistant`, also
    `claude-agent-sdk`.
 7. **Data and settings**: `/var/lib/detecteur` given to the service user;
    **`/opt/detecteur/config.json`** (with the code, not with the data) written
@@ -498,6 +523,14 @@ put back if the installation or its check fails. `-Check`, `-Force`,
 `-Version <tag>`, same exit codes. Log:
 `C:\ProgramData\Detecteur\journaux\mise-a-jour.log`.
 
+**“L'outil travaille … pythonw.exe” (the tool is working) while it is idle**: a
+defect of the versions of 18 and 19 December 2026, fixed since. Stop the tool,
+then run the update again; it restarts the tool at the end:
+
+```powershell
+Stop-ScheduledTask "Détecteur de publicités - outil web"
+```
+
 **A detector already in place**: before installing, the script looks for
 another detector on the machine (a detector tool or process started from
 elsewhere, the tool's port already in use) and stops, naming it: check that
@@ -513,7 +546,9 @@ powershell -ExecutionPolicy Bypass -File installation\windows.ps1 -Desinstaller
 Removes the scheduled task (only if it runs this folder), the running tool,
 the firewall rule and the code (`C:\Program Files\Detecteur`); the data
 (`C:\ProgramData\Detecteur`) is deleted only after confirmation. Add
-`-Dossier` and `-Donnees` if you had changed them. Emby is not modified: clear
+`-Dossier` and `-Donnees` if you had changed them. Your own scripts (`scripts`
+folder) are copied into the data folder, `scripts-sauvegardes-<date>`, before
+the code is removed. Emby is not modified: clear
 its post-processing yourself. The `.edl` files already written stay.
 
 ### Windows: what the script does, step by step
@@ -533,7 +568,7 @@ its post-processing yourself. The `.edl` files already written stay.
    otherwise the export is done by ffmpeg.
 4. **Code** copied into `C:\Program Files\Detecteur` (`robocopy`).
 5. **Python environment**: `python -m venv .venv`, then
-   `pip install -r requirements.txt` (numpy); with `-Assistant`, also
+   `pip install -r requirements.txt` (numpy, Pillow); with `-Assistant`, also
    `claude-agent-sdk`. The Python started by Emby is the one in `.venv`: it
    sees numpy whatever Emby's account.
 6. **Data and settings**: `C:\ProgramData\Detecteur`, writable by the Users
@@ -964,14 +999,14 @@ and translate it in `CHEMINS`; for example, Emby on Windows with libraries on
 `CHEMINS=[["E:\\","/enregistrements/"],["F:\\","/bibliotheque/"],["G:\\","/bibliotheque-g/"]]`.
 Simplest, if Emby is in Docker: mount the same folders **at the same paths** in
 both containers (nothing to translate). A library the container cannot see is
-shown « introuvable » (not found) and the export to it is refused. For the list
+shown « not found » and the export to it is refused. For the list
 to be read, also mount Emby's data (`EMBY`, read-only): the `Emby-Server`
 folder on Windows, `/var/lib/emby` for an Emby installed on Linux, `/config` of
 Emby's image.
 
 Check: `docker logs detecteur`, then the log
-`<DONNEES>/journaux/AAAA-MM-JJ_detecteur.txt`. « Fichier vidéo introuvable »
-(video file not found) means a `CHEMINS` setting to fix.
+`<DONNEES>/journaux/AAAA-MM-JJ_detecteur.txt`. « Video file not found »
+means a `CHEMINS` setting to fix.
 
 ### Channel name
 
@@ -996,7 +1031,7 @@ docker compose -f docker-compose.emby.yml up -d --build
   `/enregistrements`. If you keep the default location, mount it in the
   detector under `/enregistrements` **writable** and set
   `CHEMINS=[["/config/data/livetv/recordings/","/enregistrements/"]]`. Without
-  one or the other, the log says « Fichier vidéo introuvable ».
+  one or the other, the log says « Video file not found ».
 - **Post-processing**: Emby's image has neither bash nor Python, but it has
   `sh` and `wget` (busybox). Program `/bin/sh`, arguments
   `/scripts/demande.sh "{path}" "{channelname}" "{channelnumber}"` (through the
@@ -1016,6 +1051,240 @@ docker compose -f docker-compose.emby.yml up -d --build
 - An Emby plugin is installed the same way in the container: `.dll` file in
   `/config/plugins`, then restart.
 
+<!-- page: installation/claude | Installation / Connect Claude -->
+
+## Connect Claude (optional)
+
+**The detector works without Claude.** This page is for turning on either of
+these:
+
+| What you turn on | What it does | Setting |
+|---|---|---|
+| [Claude's help with detection](#claudes-help-with-detection-optional) | reviews the uncertain boundaries after each recording | `claude_detection` |
+| [Claude assistant](#claude-assistant-optional) | the tool's « ✦ Claude » button | `assistant` |
+
+Before you start, read what the help
+[brings and costs](#claudes-help-with-detection-optional).
+
+### Subscription or API key
+
+| | Claude subscription | API key |
+|---|---|---|
+| For whom | your machine, your use | no subscription, or an installation used by others |
+| Payment | counts against the subscription's limits | each question is billed |
+| Where to get it | token from `claude setup-token`, or `/login` sign-in (Windows) | Anthropic's console |
+| Variable | `CLAUDE_CODE_OAUTH_TOKEN` | `ANTHROPIC_API_KEY` |
+
+- **Never both at once**: the API key wins, and each question is then billed.
+- One person's subscription must not serve others: an installation used by
+  several people must have its own API key.
+- The token and the key are **secrets**: don't put them in a message, a
+  screenshot or a GitHub issue.
+
+**Get a subscription token** (Pro, Max or another paid plan), on any computer,
+even without a screen:
+
+1. Install [Claude Code](https://code.claude.com/docs/en/setup).
+2. In a terminal:
+
+   ```sh
+   claude setup-token
+   ```
+
+3. The browser opens: sign in to your Claude account and authorize the access.
+   On a machine without a screen, copy the link shown in the terminal and open it
+   in the browser of another computer.
+4. Copy the token shown in the terminal. It is not saved anywhere and is valid
+   for one year; you will then have to make a new one.
+
+The token is not tied to any machine. Make one per installation: in your Claude
+account, the list of connected devices shows each « Claude Code token », and you
+can revoke one without touching the others.
+
+**Get an API key**: create it in
+[Anthropic's console](https://console.anthropic.com/), and set a spending limit
+there.
+
+### Claude on Ubuntu
+
+For the direct installation, with Emby installed from its package
+(`emby-server` service).
+
+1. **Claude module**, unless the installation was done with `--assistant`:
+
+   ```sh
+   sudo /opt/detecteur/.venv/bin/pip install claude-agent-sdk
+   ```
+
+2. **File for the secret**:
+
+   ```sh
+   sudo nano /etc/detecteur.env
+   ```
+
+   With a subscription:
+
+   ```
+   CLAUDE_CODE_OAUTH_TOKEN=your token
+   DETECTEUR_CLAUDE_DETECTION=true
+   ```
+
+   Or with an API key:
+
+   ```
+   ANTHROPIC_API_KEY=your key
+   DETECTEUR_CLAUDE_DETECTION=true
+   ```
+
+   The name, the `=` and the value are on the same line, with no space around the
+   `=` and no quotes. The second line turns on the help with detection. Then:
+
+   ```sh
+   sudo chmod 600 /etc/detecteur.env
+   ```
+
+3. **Test the connection**, with the account and the file that detection will
+   use. Expected answer: `OK`.
+
+   ```sh
+   sudo systemd-run --pipe --wait --uid=emby -p EnvironmentFile=/etc/detecteur.env --setenv=HOME=/var/lib/detecteur sh -c '/opt/detecteur/.venv/lib/python3*/site-packages/claude_agent_sdk/_bundled/claude -p "Answer only OK" --model opus'
+   ```
+
+4. **Give this file to Emby**: Emby is what starts the detection, and without this
+   step Claude is never asked.
+
+   ```sh
+   sudo systemctl edit emby-server
+   ```
+
+   Add these two lines where the editor says to. They stay in place after an Emby
+   update.
+
+   ```
+   [Service]
+   EnvironmentFile=-/etc/detecteur.env
+   ```
+
+5. **Restart**, when nothing is playing or recording:
+
+   ```sh
+   sudo systemctl restart emby-server detecteur
+   ```
+
+6. **Check that Emby received both lines**, without showing them. Expected answer:
+   `2`.
+
+   ```sh
+   sudo sh -c 'tr "\0" "\n" < /proc/$(systemctl show -p MainPID --value emby-server)/environ | grep -c -E "^(ANTHROPIC_API_KEY|CLAUDE_CODE_OAUTH_TOKEN|DETECTEUR_CLAUDE_DETECTION)="'
+   ```
+
+7. **« ✦ Claude » button** (optional): `"assistant": true` in
+   `/opt/detecteur/config.json`, then `sudo systemctl restart detecteur`.
+
+### Claude on Windows
+
+For the direct installation, with a subscription.
+
+1. **Claude module**, unless the installation was done with `-Assistant`. In
+   PowerShell as administrator:
+
+   ```powershell
+   & "C:\Program Files\Detecteur\.venv\Scripts\python.exe" -m pip install claude-agent-sdk
+   ```
+
+2. **Connection**, with the Windows account **that runs Emby**: Emby is what
+   starts the detection. Install
+   [Claude Code](https://code.claude.com/docs/en/setup), then either:
+   - **Token** (valid for one year): in the Start menu, open « Edit environment
+     variables for your account » and create the variable
+     `CLAUDE_CODE_OAUTH_TOKEN`, with your
+     [subscription token](#subscription-or-api-key) as its value. Then quit Emby
+     and start it again, when nothing is playing or recording: it only reads the
+     variable when it starts.
+   - **`/login`**: run `claude`, then `/login`.
+
+   With both, the token wins.
+3. **Test**, in a new PowerShell window. Expected answer: `OK`.
+
+   ```powershell
+   claude -p "Answer only OK" --model opus
+   ```
+
+4. **Turn it on**: in `config.json`, `"claude_detection": true` for the help with
+   detection, `"assistant": true` for the « ✦ Claude » button. Then restart the
+   tool.
+
+The `/login` sign-in eventually expires. The test of step 3 shows a warning with
+the date when it gets close: run `/login` again then.
+
+### Claude with Docker
+
+1. In `docker/.env`, only one of the two connections:
+
+   ```
+   ASSISTANT=1
+   CLAUDE_DETECTION=oui
+   CLAUDE_CODE_OAUTH_TOKEN=your token
+   ```
+
+   With an API key, replace the last line with `ANTHROPIC_API_KEY=your key`. Keep
+   this file readable by you alone (`chmod 600 .env`).
+
+2. Rebuild the image (`ASSISTANT=1` adds the Claude module to it) and restart the
+   container, in the `docker/` folder:
+
+   ```sh
+   docker compose up -d --build
+   ```
+
+### Example sheets
+
+Claude judges better when it sees an episode that is already validated. Its sheet
+of frames is made at each « ✓ Validate », as long as the video exists. For
+recordings already validated whose video still exists, on Ubuntu:
+
+```sh
+cd /opt/detecteur && sudo -u emby env HOME=/var/lib/detecteur .venv/bin/python aide_claude.py exemples
+```
+
+On Windows, in the code folder:
+
+```powershell
+.venv\Scripts\python.exe aide_claude.py exemples
+```
+
+« rien » (nothing) next to a recording is not an error: its video no longer exists, or it has no
+break in the middle of the show. This command does not ask Claude anything.
+
+### Check after a recording
+
+The day's log has « Claude » lines, for example:
+
+```
+Claude: 4 doubtful boundaries submitted (examples: My show S01E03)
+Claude: break end 0:13:45.49 -> 0:13:48.49 (Bumper over, the scene starts)
+Claude: 3 boundaries moved in 87 s
+```
+
+If all the boundaries are sure, a single line says so: « no doubtful boundary, no
+question asked ».
+
+| What you see | What to do |
+|---|---|
+| « Not logged in » | no connection found. Ubuntu: is the key or token on the same line as its name? Windows: with the account that runs Emby, check the token variable and restart Emby, or run `/login` again |
+| « Invalid API key », « Invalid bearer token » or « OAuth access token is invalid » | key or token badly copied, or revoked |
+| The test answers `OK`, but never a « Claude » line in the log | Ubuntu: Emby did not receive the file (steps 4 to 6). Windows: `claude_detection` in `config.json` |
+| `1` instead of `2` at step 6 on Ubuntu | `DETECTEUR_CLAUDE_DETECTION=true` is missing, or the line with the key or token |
+| « clé API et jeton d'abonnement donnés tous les deux » (Docker: API key and subscription token both given) | keep only one |
+
+**Without a connection, out of credit or on an error**, detection finishes
+normally, without Claude.
+
+**Replace a token or a key**: put the new one in, restart, run the test again, and
+only then revoke the old one. **Stop using Claude**:
+`DETECTEUR_CLAUDE_DETECTION=false` (Ubuntu), `"claude_detection": false` (Windows)
+or `CLAUDE_DETECTION=non` (Docker), then restart.
+
 <!-- page: utilisation/premiers-jours | Using it / First days -->
 
 ## First days
@@ -1024,7 +1293,11 @@ docker compose -f docker-compose.emby.yml up -d --build
    starts from general rules (logo, black frames, silences).
 2. Open the page, choose a recording, **correct the breaks** frame by frame
    (keys `[` and `]` on the first and last frame of a break), then
-   **« ✓ Validate »**.
+   **« ✓ Validate »**. Validate every episode of a show **the same way**: the
+   detector learns from your validations. At the first validation of a
+   regular show, the window asks where its bumpers go (and its opening
+   credits, if they were marked); this rule is then shown again at every
+   validation of the show.
 3. About 30 minutes after a channel's last validation (at the latest at 5 p.m.),
    its **profile is recalibrated** in the background; the top of the page shows
    the planned time, the « Now » button, then the score before and
@@ -1033,9 +1306,40 @@ docker compose -f docker-compose.emby.yml up -d --build
    markedly. Shows and movies that come back get their own profile.
 5. **Marks** (tab « 2. Marks »): a bumper or branding that comes back from one
    break to the next can be marked. A mark is first a *candidate*; it becomes a
-   marker (boundaries to the frame) once tested and installed, with the Claude
-   assistant ([Claude assistant](#claude-assistant-optional)) or by hand. Most bumpers don't need it: sound
+   marker (boundaries to the frame) once tested and installed: the mark's
+   « Test » button, the Claude assistant ([Claude assistant](#claude-assistant-optional)) or by hand
+   ([Step-by-step examples](#step-by-step-examples)). Most bumpers don't need it: sound
    fingerprints and known ads are learned on their own from the validations.
+
+### See whether the detector is learning
+
+After « ✓ Validate », the tool shows the corrections the recording needed,
+then those it would have needed **without your earlier validations**. A
+correction is a boundary to move, a missed break or an extra break. Nothing is
+shown at a channel's first validation: nothing has been learned yet.
+
+« ⚙ Management » lists each channel's validated recordings **by show** (movies
+last), from the first validated to the latest. Read a show from top to bottom:
+if the detector is learning, exact boundaries go up and time in error goes
+down.
+
+- **Detector at integration**: boundaries (break starts and ends) placed
+  exactly, out of the boundaries compared.
+- **Error · time right**: missed ads and show taken for ads, in minutes:seconds, then
+  the share of time that was right, in %. It tells a 3-second error from a
+  30-second one.
+
+These scores date from the day of the validation. Good to know:
+
+- it takes 3 or 4 episodes of a show to see a trend, and an occasional setback
+  is normal;
+- movies are all different: don't look for steady progress there;
+- a single badly placed boundary can add several minutes of error.
+
+At the top of each channel, one line gives the corrections for the last 10
+recordings, with and without your validations (conclusion from 3 on). For those
+validated before this version, the comparison is computed when the tool starts,
+in the background.
 
 ### Analyze recordings already on disk
 
@@ -1120,6 +1424,9 @@ values of future versions.
 - **Header of a recording**, three lines: the record (channel, frame rate,
   length, profile, logo, show, status), the confidence of the detector's
   boundaries and the suspicious breaks, then the known ads.
+- **Gray areas of the timeline**: the Emby padding, before the scheduled start
+  and after the scheduled end (none without a timer). The programme often
+  starts a little after the scheduled time.
 - **Confidence of a boundary**: ● sure, ◆ likely, ▲ doubtful (shape and
   color), based on how often, on your validations, the rule that placed the
   boundary was exact. « Next to check » (key `U`) goes to the next boundary
@@ -1148,6 +1455,220 @@ language, otherwise in English. File, show, channel, marker and profile names
 stay as they are. Still in French: the command-line tools (`acces.py`…) and
 their help.
 
+<!-- page: utilisation/exemples | Using it / Step-by-step examples -->
+
+## Step-by-step examples
+
+These examples come from a real test: a weekly one-hour documentary (720p,
+59.94 frames/s), 6 breaks, on a channel where several episodes were already
+validated. Names are replaced with example names (`WXYZ`, « My show »).
+
+### Validate a recording
+
+Frame strip keys:
+
+| Key | Effect |
+|---|---|
+| `N` / `P` | next / previous boundary |
+| `U` | next detector boundary that is not « sure » |
+| `D` | next mismatch between the detector and your version |
+| `←` / `→` | 1 frame (`Shift`: 1 s; `Ctrl`: 3 s; `Alt`: one strip) |
+| `Page Up` / `Page Down` | 10 s |
+| `M` | switch to the « 2. Marks » tab and back |
+
+1. **Open**: in the list, filter « to validate », then click the recording.
+   The header gives the profile used, the confidence of the detector's
+   boundaries and the suspect breaks ([Reading the page](#reading-the-page)).
+2. **Stay on the « 1. Breaks » tab**. The breaks table lists each break of the
+   detector; clicking a time goes there.
+3. **Go from one boundary to the next** (keys above) and look at the frame
+   strip around it.
+4. **Correct a boundary**: click the frame that should be the break's first
+   frame, then `[` (« Break start »); on its last frame, `]` (« Break end »).
+   The break changed is the one that contains the frame, otherwise the
+   nearest. `Ctrl+Z` undoes.
+   - Break start: the first ad frame, or the short black frame before it.
+   - Break end: the last frame before the show comes back.
+   - A short black (2 s at most) between the ad and the show can go on either
+     side: both count as exact. Stay consistent.
+   - A show bumper (short branding that opens or closes the break): decide
+     once whether it belongs to the break, then always do the same. This
+     choice matters for markers ([Mark a bumper or credits](#mark-a-bumper-or-credits)).
+     Once the rule is chosen (step 6), it is shown in the recording's header
+     and on the button row (📏 « Bumpers: in the break »).
+5. **Extra break**: « Delete the break ». **Missed break**: on its first frame,
+   « + New break here », then `]` on its last frame.
+6. **« ✓ Validate »** (`Ctrl+S` only saves). The window asks whether the show
+   is **regular** (same format in every episode) or **one-off**; tick
+   « special » for an episode with an unusual format. For a regular show, it
+   also asks for its **validation rule**: bumpers « in the break », « in the
+   show » or « no bumper », and, if credits were marked in an episode, opening
+   credits « in the show » or « in the break ». The choice is asked once, then
+   shown already ticked; it can be changed in « ⚙ Management » (the channel's
+   shows). It does not change detection: it helps you validate every episode
+   like the previous ones. A one-off show (film) has no rule. The result gives the
+   detector's score on this video, for example « Detector on this video: 6/10
+   exact boundaries (missed: 0 · extra: 0) »: no break missed or extra, 6
+   boundaries exact to the frame, 4 to adjust (up to 30 s off).
+7. The channel profile is recalibrated about 30 minutes later; the top of the
+   page shows the planned time, then the score before and after.
+
+In the test, validation took about ten minutes, marks included: all 6 breaks
+were found, only 4 boundaries had to be adjusted.
+
+### Mark a bumper or credits
+
+A **mark** is a clip cut from the recording: bumper, credits or station ident.
+It is first a **candidate**. It is only used by detection once tested and
+installed as a **marker** ([Test a candidate](#test-a-candidate)). Most
+bumpers don't need it: learning finds on its own those that come back with
+the same sound. Mark mainly what comes back at each break with the same
+picture but a different sound.
+
+1. **« 2. Marks »** tab (key `M`).
+2. Go to the bumper's first frame, click it, then **« Bumper start »**. Go to
+   its last frame, click it, then `]` (or « End of the bumper »).
+3. The clip is cut to the frame, with sound, and checked: « Bumper: clip of
+   180 frames (3.0 s, with sound) ». It appears in the list of marks; the ×
+   deletes it with its files.
+4. Same for credits (« Credits start ») or a station ident. « Frame a logo »:
+   draw a rectangle around the logo on the enlarged frame. « Note… »: a word
+   about a frame.
+
+**Which bumper makes a good marker?** A break marker makes the break start at
+the start of the clip, or end at the end of the clip: the clip is always
+counted **inside the break**. It therefore suits a bumper you cut with the
+break. A bumper you keep in the show would cut a few seconds of the show.
+This is what the test below shows.
+
+**Which credits make a good marker?** Opening credits that come back
+identical at the start of every episode. They help most when the detector
+misplaces the start of the show, for example when the channel logo is
+unstable during the opening. Installed without a role and limited to the
+show, they make the programme start **at the end of the clip**: the credits
+stay outside the programme. Then choose the show's rule « Opening credits: in
+the break » ([Validate a recording](#validate-a-recording), step 6) and
+validate the next episodes that way: your validations will match the marker.
+
+### Test a candidate
+
+**Without Claude, « Test » button**: in the list of marks (tab
+« 2. Marks »), each bumper, credits or channel ID has a « Test » button.
+The tool does in a row, in the background, what Claude does below (about 12
+minutes; the top of the page follows the step, closing the page does not
+stop it):
+
+1. **show rule**: a bumper only becomes a break marker if its bumpers are
+   « in the break » ([Validate a recording](#validate-a-recording), step 6);
+   « in the show » stops the test, with the explanation. Credits or a channel
+   ID bound the programme;
+2. **search** in your validated recordings of the channel, by sound then by
+   image; **settings chosen**: sound if it is never wrong, otherwise the
+   image with a threshold above the best false match; limited to the show if
+   only found there. The test stops, saying why, if the clip is found
+   nowhere else, if its false matches look too much like the real ones, or
+   if an installed marker already finds it. A **still-image** bumper (a
+   title on a black background, for example) can only be recognised by its
+   sound. If it is not, the test says so, and tells whether the detector has
+   already learned how long the show's bumpers last: in that case, there is
+   nothing to do;
+3. **cross-validation**, with and without the marker; for credits, gap at
+   the start of the programme in each episode where they come back;
+4. **result** below the list of marks: settings, where the clip comes back,
+   before → after table of each channel's profile in use, verdict.
+   **« Install »** only if no channel steps back; **« Set aside »** notes it
+   as set aside. When the test stops, « Test with Claude » remains possible.
+
+With the Claude assistant ([Claude assistant](#claude-assistant-optional)):
+« ✦ Claude » button, then **« Test the candidates »** (the button rather than
+a question: it gives Claude the procedure). A detail can be added in the
+field, for example « only the marks of My show ». Allow 10 to 20 minutes,
+mostly for the cross-validation.
+
+What Claude does, visible in the thread:
+
+1. it measures each candidate and searches for it in your validated
+   recordings, by sound and by picture;
+2. it sets aside a candidate found nowhere else, or one that duplicates an
+   existing marker;
+3. it chooses the marker's settings (sound or picture, threshold, role, show);
+4. it redoes the **cross-validation** of every channel, with and without the
+   new markers, and shows the before → after table;
+5. if no channel goes back, it asks « Install these markers? »; nothing is
+   installed before your yes.
+
+**Result of the test** (credits and a bumper marked in the same episode):
+
+- **1.7 s credits: set aside.** They were only in this episode, and their
+  picture looked like too many other passages.
+- **3.0 s bumper: tuned**, then judged. It came back in the 3 validated
+  episodes of the show, by picture only (the sound changes), always when the
+  show returned after the 4th break. Settings: picture mode, threshold 0.999,
+  role « pauses », show « My show ». Cross-validation:
+
+```
+WXYZ délai+modèles    198/266 -> 196/266  RECUL
+Mon émission S01E10   5/10 -> 4/10
+Mon émission S01E11   2/10 -> 1/10
+autres chaînes        inchangées
+VERDICT : RECUL — ne pas installer
+```
+
+(The command's output is in French: « RECUL » means a step back, « ne pas
+installer » means do not install.)
+
+**Why**: this bumper had been kept in the show at validation. As a break
+marker, it made the break end at the end of the clip, 3 s too late. Not
+installed: the mark stays a candidate, with no effect.
+
+**Second test, opening credits** (4 s, marked in an episode of « My other
+show »; the episodes already validated kept the credits in the show). The
+detector placed the start of the programme 80 to 100 s too late in the 4
+validated episodes. Claude found the credits by sound at the start of those 4
+episodes only, then set them up in sound mode, without a role, limited to the
+show. Verdict: **aucun recul** (no step back), but no extra exact boundary.
+This is not a failure: with the marker, the start falls at the end of the
+credits, 4 s after the validated start (where the credits were counted in the
+show), instead of 80 to 100 s. A boundary 4 s off is not « exact »: look at
+the gap at the start of the programme, episode by episode, instead. Installed,
+with the rule « credits in the break » for the following episodes.
+
+The other verdicts: « aucun recul » (no step back) with a gain (install, then
+the profiles are recalibrated); « IMPOSSIBLE » when the cross-validation
+could not judge anything, for example with no validated recording of the
+channel (nothing is offered).
+
+**Markers that are no longer used** (finished series, holiday branding):
+« ⚙ Management », the channel's markers. Each marker shows when detection
+last used it (« used on … »); after 60 days without use, the line points it
+out (« disable it? »). Nothing is done automatically: you decide.
+« Disable » puts it away without deleting it; a seasonal marker is enabled
+again the next year. The date is recorded from this version on: an older
+marker shows « not used yet » until it is next used.
+
+**A marker is only used on videos of its own frame rate.** « ⚙ Management » shows
+the frame rate of each marker (23.98, 25, 29.97, 50 or 59.94 frames/s). If a
+channel changes frame rate, for example when going from the « mobile » to the
+« heavy » profile of an HDHomeRun Extend, its former markers are left aside: your
+validations rebuild the automatic ones, the others have to be marked again. A
+logo template is used at every frame rate.
+
+**Without Claude**, the same steps are done by hand, in the code folder, with
+the installation's Python (the clip is named as `candidats` lists it):
+
+```
+python outil/assistant_outils.py candidats
+python outil/assistant_outils.py preparer
+python outil/assistant_outils.py mesurer "<dossier>/bumper_0201638-0201817.mp4" WXYZ-bumper-monemission
+python outil/assistant_outils.py chercher WXYZ-bumper-monemission
+python outil/assistant_outils.py regler WXYZ-bumper-monemission mode=image seuil_image=0.999 role=pauses "serie=Mon émission"
+python outil/assistant_outils.py cv
+python outil/assistant_outils.py installer WXYZ-bumper-monemission "<dossier>/bumper_0201638-0201817.mp4"
+python matin.py --recalibrer-tout
+```
+
+Only install if the `cv` verdict is « aucun recul ».
+
 <!-- page: utilisation/export | Using it / Ad-free export -->
 
 ## Ad-free export
@@ -1155,7 +1676,7 @@ their help.
 Button « ⇩ Export »: conversion to H.264 (MP4 or MKV), cuts **exact to the
 frame**, all audio tracks with their language, closed captions kept. The file
 is then **compared frame by frame** with the original: if it differs, or if
-the check itself fails, it is set aside « à vérifier » (to check) (button
+the check itself fails, it is set aside « to check » (button
 « 👁 Look », then « 📂 Move to the library »
 if it is good); it is never deleted. Allow a few minutes for 30
 minutes of video.
@@ -1224,8 +1745,8 @@ LXD container (Linux, integrated AMD card). **Not tried**: the card in a Docker
 container, NVIDIA in a container, Intel in a container.
 
 **Check that it works** (in all cases): export panel, « ⚙ ffmpeg profiles »,
-choose your card's profile, « Test (30 s) ». If the encoder « ne
-démarre pas » (does not start), the container does not see the card or a
+choose your card's profile, « Test (30 s) ». If the encoder
+« does not start », the container does not see the card or a
 driver is missing. If the test succeeds, save this profile as the default
 profile (and in `coupe_profil` for the automatic cut). « auto » only takes
 NVENC on its own; for VA-API or QSV, you must choose the profile.
@@ -1242,16 +1763,20 @@ the validation: an ad-free copy, or a chaptered copy. One choice at a time.
   original, its `.edl` and its `.VPrj` go to the Recycle Bin (or to the « to
   delete » folder). The recording can then no longer be validated in the tool,
   unless the original is recovered.
-- `"chapitre"`: nothing is cut. `<name>.mkv` next to the original: the same
+- `"chapitre"`: nothing is cut. `<name> - chapitres.mkv` next to the original
+  (suffix: `chapitre_suffixe`): the same
   video, copied without re-encoding (a few minutes for an hour, mostly to read
   the time of each frame), with a chapter at the start of each segment of the
   show (see below).
 
 Only the breaks of the `.edl` are cut: the sure breaks, trimmed a few seconds
 inward when a boundary is doubtful (better keep a little ad than cut the
-show). If the recording has already been validated, its validated cuts are
-used. The copy is checked frame by frame; if it fails, it is left « à
-vérifier » (to check) and the original is not touched. Encoding profile:
+show). A sure or probable boundary is written as is. Likewise, a final break that
+starts before the scheduled end time is only cut from that time on, unless its
+start is sure, probable or confirmed by Claude. If the
+recording has already been validated, its validated cuts are
+used. The copy is checked frame by frame; if it fails, it is left
+« to check » and the original is not touched. Encoding profile:
 `coupe_profil`, otherwise the export's.
 
 ### Ad-free copy and validation
@@ -1274,10 +1799,9 @@ frame; the ad is at the end of the chapter before it. When an ad starts,
 « next chapter » takes you to the start of the next segment, never into an
 ad: one press is enough. Careful: during the show, the same button skips the
 rest of the current segment.
-- In Emby, the episode has two versions: the original and the `.mkv` copy.
-  They have the same name: the `.edl` applies to both. With ComSkipper (or
-  Emby 4.11), the ad is also skipped on its own; if the skip is late, the next
-  chapter catches up.
+- The copy has its own `.edl`, kept up to date with the original's (also when
+  you validate). With ComSkipper (or Emby 4.11), the ad is therefore also
+  skipped on its own; if the skip is late, the next chapter catches up.
 - The copy follows the `.edl` of the moment. At validation, if the validated
   breaks differ, « ✓ Validate » asks what to do with it: « Redo » (in the
   background, a few minutes; it replaces the old one in one step),
@@ -1300,30 +1824,22 @@ rest of the current segment.
 
 **The tool works entirely without it.** Detection, validation, learning
 (profiles, show templates, fixed-length bumpers, bumpers' sound fingerprints,
-known ads), export and automatic cut don't use it.
+known ads), export and automatic cut don't use it. A separate option, off by
+default, has Claude review the uncertain boundaries:
+[Claude's help with detection](#claudes-help-with-detection-optional).
 
 It can be useful in a few cases, from the « ✦ Claude » button. It answers in
 the [interface language](#interface-language).
 
 | Task | When to use it | Without it |
 |---|---|---|
-| **Test the candidates** | You marked a bumper or branding that learning does not find on its own (especially those whose sound changes, recognizable only by the picture). It turns it into a marker, checks that no channel gets worse, then asks for your approval before installing it. | The mark stays a candidate with no effect; or, by hand: `measure.py` on the clip, `outils/repere.py`, `outils/cv.py`, copy into `reperes/`. |
+| **Test the candidates** | You marked a bumper or branding that learning does not find on its own (especially those whose sound changes, recognizable only by the picture). It turns it into a marker, checks that no channel gets worse, then asks for your approval before installing it. | The mark's « Test » button runs the same test, without Claude ([Test a candidate](#test-a-candidate)); or, by hand: `measure.py` on the clip, `outils/repere.py`, `outils/cv.py`, copy into `reperes/`. |
 | Explain the validation | Understand why the detector got a recording wrong. | The breaks table already shows the differences. |
-| Examine an export « à vérifier » | Find out if it is a false alarm. | « 👁 Look » shows the joins. |
+| Examine an export « to check » | Find out if it is a false alarm. | « 👁 Look » shows the joins. |
 | Free questions | About the project's scores, rules, markers. | — |
 
-**To turn it on**, a connection to Claude is needed:
-- **Your machine, your use**: your Claude subscription is enough. With Claude
-  Code signed in for the user who runs the tool, or a `claude setup-token`
-  token in the `CLAUDE_CODE_OAUTH_TOKEN` variable.
-- **Installation used by others** (distributed Docker image…): an Anthropic
-  **API key**, variable `ANTHROPIC_API_KEY`. One person's subscription must
-  not serve others.
-- **Docker**: in `.env`, `ASSISTANT=1` (image built with the SDK),
-  `ASSISTANT_ACTIF=oui` and `ANTHROPIC_API_KEY=…`; make `.env` readable by you
-  alone. (The assistant has not yet been tried in a container.)
-- **Direct installation**: `pip install claude-agent-sdk`, and
-  `"assistant": true` in `config.json`.
+**To turn it on**: [Connect Claude](#connect-claude-optional), with a subscription or
+an API key.
 
 **Cost and security**: each task counts against the subscription, or is billed
 to the key (order of magnitude: a few tens of cents for a question, more for
@@ -1331,6 +1847,202 @@ to the key (order of magnitude: a few tens of cents for a question, more for
 assistant reads the detector's files, never touches the videos, and asks for
 your approval before any change; but anyone who signs in to the tool can start
 it.
+
+## Claude's help with detection (optional)
+
+**Off by default.** Once turned on, it reviews the boundaries the detector is
+not sure about, right after each detection, before the `.edl` and the `.VPrj`
+are written. It does not depend on the « ✦ Claude » button.
+
+**What it does**
+- At most **8 boundaries per hour of video** (at least 8, 16 for a 2-hour film),
+  doubtful or likely, never the sure ones. For each one, Claude (Opus model) receives frames taken around the
+  boundary, at several possible positions.
+- If none of these positions fits, it searches **wider**: 48 frames spread over
+  several minutes, then precise positions at the place it found.
+- **Start of the programme**: if the detector finds none, or places it far from
+  the scheduled time, Claude looks for it around that time, based on the padding
+  of the Emby timer (3 minutes, 0…), then a little further if the
+  programme is delayed. If it is already running when the file starts, nothing changes.
+- It also receives an **example sheet**: frames from another recording you
+  validated, of the same show if possible, otherwise of the same channel; and
+  the show's validation rule (bumpers, credits), if you chose one.
+- **First recording of a channel**: there is no example yet, and Claude judges
+  without it. Test on 11 recordings from 7 channels, treated as if nothing had ever
+  been validated: 103 exact boundaries out of 131, instead of 74, and no good
+  boundary moved. Your first validation then gives it its example.
+- A boundary is moved only if Claude says it is **sure** and the break stays
+  consistent. It adds no break, except the one before the programme.
+- If the boundary it finds reaches a neighbouring break, the breaks are **merged or
+  corrected**: the detector sometimes splits one break in two.
+- If it sees no real boundary **at either end** of the same break, it is
+  marked « suspect »: left out of the `.edl`, so never skipped in Emby, but kept
+  in the tool for your validation. Out of 257 breaks checked, 2 were in this case,
+  both false.
+- A break **shorter than usual** is normally left out of the `.edl`. It is still written there if
+  Claude is sure of both its ends, and it lasts at least 2 minutes and at least half
+  of the channel's shortest validated break. Mostly useful while the channel has only
+  one or two validated recordings.
+- In the tool, a moved boundary is ◆ likely, with « Claude » as its origin on
+  hover. You validate as usual.
+
+**What it brings, what it costs**
+
+| | Without Claude | With Claude |
+|---|---|---|
+| Exact boundaries (45 validated recordings, 408 boundaries) | 333 (82%) | 362 (89%) |
+| Boundaries to correct at validation | 75 | 46 |
+| Extra time, recent desktop computer (12 cores) | — | 30 seconds to 6 minutes, depending on the number of doubtful boundaries |
+| Extra time, small processor (4 cores, 8 threads) | — | about 5 minutes for 7 boundaries, longer than measuring the video (3 min 20 s for a 30-minute show) |
+| Claude subscription (measured with Pro) | — | 0.04 to 0.085% of the 5-hour window per question |
+| API key (measured in December 2026) | — | about US$0.024 per question, US$0.13 per recording |
+
+- **Benefit**: 19 recordings better, 1 worse, 25 the same. Fewer corrections at
+  validation, and a more accurate `.edl` if you watch before validating.
+- **Where the cost comes from**: Claude thinks at Anthropic, but your machine
+  prepares its sheets. The video has to be decoded around each boundary: the
+  processor is very busy during this step. It runs at low priority (Emby comes
+  first) and stops after 10 minutes; boundaries not reviewed by then stay as
+  the detector placed them.
+- **The Pro plan is enough.** A recording takes 4 questions on average, that is
+  0.2 to 0.3% of the 5-hour window: little for a family's use of Emby. A
+  long film on a channel still little known takes more (up to 24 boundaries for
+  3 hours, and wider searches). This usage
+  adds to everything else you do with Claude.
+- **With an API key**, each question is billed: US$0.91 for 7 recordings and
+  about 38 questions, that is US$4 a month for one recording a day, US$12 for
+  three. This is an estimate: the amount depends on the number of doubtful
+  boundaries and on Anthropic's prices. If you already have a subscription, it
+  avoids this bill.
+- **Nothing to judge, nothing to pay**: with no doubtful boundary and a start of
+  the programme close to the scheduled time, no question is asked.
+
+**It is worth it** if you often watch before validating, or if the detector still
+hesitates on your channels. **It brings little** if almost all your boundaries are
+already sure, or if the machine is small and also converts videos for playback at
+the same time.
+
+**To turn it on**: [Connect Claude](#connect-claude-optional), on Ubuntu, on Windows or
+with Docker.
+
+**Out of credit, no answer after 2 minutes, or an error**: detection finishes
+without Claude, with a message in the log; it will ask again at the next
+recording.
+
+**What is sent to Anthropic**: frames from the recording and from the example
+sheet, and the show's rule; never the video or the sound.
+
+<!-- page: utilisation/scripts | Using it / Custom scripts -->
+
+## Custom scripts (optional)
+
+The detector can run **your own Python script** at the end of a step, like
+Emby's post-processing. For example: copy a file elsewhere, keep a list, or call
+your own program.
+
+**A script present in the `scripts` folder, under the right name, is run.
+Otherwise, nothing happens.** There is no setting to turn on.
+
+| Script | When it runs |
+|---|---|
+| `apres_analyse.py` | at the end of a recording's analysis, successful or not, once the automatic copy is finished |
+| `apres_validation.py` | after « ✓ Validate »; if you chose to redo the copy, once it is finished |
+| `apres_export.py` | after an export that was checked and moved to its destination, or an export « to check » that you accepted |
+
+**Warning**: a script has the same permissions as the detector, including
+deleting videos. Only put code you understand in it, and try it on copies
+first.
+
+### Turning a script on
+
+The `exemples_scripts` folder holds a template for each step. The detector never
+runs that folder: the template must be copied into `scripts`. Example with
+`apres_export.py`:
+
+1. **Copy the template.**
+
+   Ubuntu:
+
+   ```sh
+   cd /opt/detecteur
+   sudo mkdir -p scripts
+   sudo cp exemples_scripts/apres_export.py scripts/
+   ```
+
+   Windows, in PowerShell as administrator:
+
+   ```powershell
+   cd "C:\Program Files\Detecteur"
+   mkdir scripts -Force
+   copy exemples_scripts\apres_export.py scripts
+   ```
+
+   Docker, from `detecteur/docker` (the `scripts` folder is then in your data):
+
+   ```sh
+   docker compose exec detecteur mkdir -p /donnees/scripts
+   docker compose exec detecteur cp exemples_scripts/apres_export.py /donnees/scripts/
+   ```
+
+2. **Try it** on a recording. The script is really run, right away, and what it
+   prints appears on the screen.
+
+   Ubuntu:
+
+   ```sh
+   cd /opt/detecteur && sudo -u emby env HOME=/var/lib/detecteur .venv/bin/python scripts_usager.py essayer export "<video>"
+   ```
+
+   Windows, in the same window:
+
+   ```powershell
+   .venv\Scripts\python.exe scripts_usager.py essayer export "<video>"
+   ```
+
+   Docker (video path as seen from the container, `/enregistrements/…`):
+
+   ```sh
+   docker compose exec detecteur python scripts_usager.py essayer export "<video>"
+   ```
+
+   For the other scripts, replace `export` with `analyse` or `validation`.
+3. **Check**: « ⚙ Management » shows the list of active scripts.
+
+To turn a script off, rename it or remove it from the `scripts` folder.
+
+### Changing a script
+
+As is, a template only writes one line to the log. **Change your copy in
+`scripts`**, never the template: an update replaces `exemples_scripts`, but does
+not touch `scripts`.
+
+Each template is its own manual: it lists every parameter received (video,
+channel, show, breaks, copy, exported file…), with an example for each, then a
+few ideas in comments. To turn an idea on, remove the `#` at the start of its
+code lines and put in your own folders.
+
+If you prefer a `.bat`, PowerShell or bash, the Python script can simply call
+it:
+
+```python
+import subprocess
+subprocess.run([r"C:\Mes scripts\mon_script.bat", infos["video"]], check=True)
+```
+
+Your `.bat` then receives the video path in `%1`. The templates also show the
+line for PowerShell and for bash.
+
+### Good to know
+
+- **Log**: what the script prints, and its errors, go to the
+  [day's log](#troubleshooting), `YYYY-MM-DD_detecteur.txt`.
+- **No effect on the detector**: a slow or failing script changes neither the
+  breaks nor the detector's files, unless your script changes them itself.
+- **Duration**: it is stopped after 30 minutes.
+- **It may run more than once** for the same recording, for example if you
+  validate it again.
+- **Uninstalling**: on Ubuntu and Windows, your scripts are copied into the data
+  folder before the code is removed.
 
 <!-- page: reference/depannage | Reference / Troubleshooting -->
 
@@ -1340,12 +2052,13 @@ it.
 |---|---|
 | The page does not answer | `docker ps`, `docker logs detecteur`; on WSL, is Debian running (`wsl -l -v`)? |
 | « Aucun mot de passe défini » (no password set) | `MOT_DE_PASSE_FICHIER` on the first start, or `outil/acces.py definir` |
-| No analysis after a recording | `<DONNEES>/demandes/` (request waiting? in `echecs/`?), the day's log |
-| « Fichier vidéo introuvable » (video file not found) | `CHEMINS` ([Paths](#paths)) |
+| No analysis after a recording | `<DONNEES>/demandes/` (request waiting? in `echecs/`?), the day's log. An interrupted analysis (Emby restarting during its post-processing, machine turned off) stays in `en_cours/`: the tool takes it up again by itself within 2 minutes; after 2 interruptions, it goes to `echecs/` |
+| « Video file not found » | `CHEMINS` ([Paths](#paths)) |
 | Frames unavailable in the page | recording damaged or moved; the log gives the cause |
-| Export « à vérifier » (to check) | « 👁 Look »: the joins in red show where |
+| Export « to check » | « 👁 Look »: the joins in red show where |
 | The page shows names like `liste.compte` instead of text | the tool was not restarted after an update: restart it (service, scheduled task or container) |
 | The page is not in the right language | `langue` setting ([Interface language](#interface-language)), then restart the tool |
+| Log: « Transition templates learned at another frame rate… : ignored » or « Markers of another frame rate… not used » | the same channel comes at two frame rates (29.97 and 59.94 frames/s): a transcoding tuner (« mobile » profile of an HDHomeRun Extend), two sources for the channel, videos copied from another installation. Detection goes on, a little less precise at the boundaries. Keep one format per channel |
 
 The day's log, `AAAA-MM-JJ_detecteur.txt` (YYYY-MM-DD): in Emby's log folder
 (direct installation; on Ubuntu `/var/lib/emby/logs`), otherwise in

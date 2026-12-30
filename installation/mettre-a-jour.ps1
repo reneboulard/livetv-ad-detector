@@ -228,10 +228,15 @@ if (-not $Occupe -and (Get-ChildItem (Join-Path $Donnees 'demandes\en_cours') -E
     $Occupe = "demande d'analyse en cours ($Donnees\demandes\en_cours)"
 }
 if (-not $Occupe) {
-    foreach ($o in ($procs | Where-Object { $_.Name -like 'python*' -and $_.CommandLine -like "*serveur.py*" -and $_.ExecutablePath -like "$Dossier\*" })) {
-        $enfant = $procs | Where-Object { $_.ParentProcessId -eq $o.ProcessId } | Select-Object -First 1
-        if ($enfant) { $Occupe = "l'outil travaille (export, réparation ou assistant) : $($enfant.Name)"; break }
-    }
+    # L'outil tourne en deux processus : le lanceur de l'environnement Python (.venv)
+    # et le vrai Python, qu'il lance avec la même commande. Seul un autre enfant de
+    # l'un des deux est un travail (conhost.exe : console de Windows).
+    $outil = @($procs | Where-Object { $_.Name -like 'python*' -and $_.CommandLine -like "*serveur.py*" -and $_.ExecutablePath -like "$Dossier\*" })
+    $ids = @($outil | ForEach-Object { $_.ProcessId })
+    $outil += @($procs | Where-Object { $_.Name -like 'python*' -and $_.CommandLine -like "*serveur.py*" -and $ids -contains $_.ParentProcessId })
+    $ids = @($outil | ForEach-Object { $_.ProcessId })
+    $enfant = $procs | Where-Object { $ids -contains $_.ParentProcessId -and $ids -notcontains $_.ProcessId -and $_.Name -ne 'conhost.exe' } | Select-Object -First 1
+    if ($enfant) { $Occupe = "l'outil travaille (export, réparation ou assistant) : $($enfant.Name)" }
 }
 if (-not $Occupe -and $Enreg -and (Test-Path -LiteralPath $Enreg -PathType Container)) {
     $limite = (Get-Date).AddMinutes(-2)
